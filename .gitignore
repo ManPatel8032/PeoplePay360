@@ -17,3 +17,7 @@ backend/outbox/
 artifacts/
 *.dump
 *.backup
+man_patel.mp4
+peoplepay_02_10_06pm.mp4
+.idea
+.agent
