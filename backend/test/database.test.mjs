@@ -4,6 +4,12 @@ import assert from 'node:assert/strict';
 if(process.env.TEST_DATABASE_URL) process.env.DATABASE_URL=process.env.TEST_DATABASE_URL;
 process.env.SEED_DATE='2026-11-04';
 process.env.ALLOW_DEV_AUTH='0';
+process.env.NODE_ENV='test';
+process.env.SMTP_HOST='';
+process.env.SEED_PASSWORD='TestPassword360!';
+process.env.ADMIN_PASSWORD='TestPassword360!';
+process.env.DEMO_READ_ONLY='false';
+process.env.DEMO_LOGIN_ENABLED='false';
 const {testDatabase}=await import('./helpers/database.mjs');
 const {migrate,query,one,tx}=await import('../src/db.js');
 const {seedDemo}=await import('../src/seed.js');
@@ -14,7 +20,7 @@ test('PostgreSQL migrations, seed integrity and real API workflows',async(t)=>{
   try {
     await migrate();
     await migrate();
-    assert.equal((await one('SELECT count(*)::int n FROM schema_migrations')).n,3);
+    assert.equal((await one('SELECT count(*)::int n FROM schema_migrations')).n,4);
     await seedDemo();
     await seedDemo();
     assert.equal((await one('SELECT count(*)::int n FROM employees')).n,25);
@@ -172,6 +178,66 @@ test('PostgreSQL migrations, seed integrity and real API workflows',async(t)=>{
       assert.equal(result.status,200);
       assert.equal(result.json.data.reduce((sum,a)=>sum+a.taken,0),4);
       assert.equal(result.json.data.reduce((sum,a)=>sum+a.remaining,0),11);
+    });
+    await t.test('public demo login is opt-in and only opens the two designated read-only identities',async()=>{
+      assert.deepEqual((await call('/auth/demo')).json.data.profiles,[]);
+      assert.equal((await call('/auth/demo',{method:'POST',body:{profile:'admin'}})).status,404);
+      process.env.DEMO_READ_ONLY='true';
+      process.env.DEMO_LOGIN_ENABLED='true';
+      const {ensureDemoAccounts}=await import('../src/lib/demo.js');
+      try {
+        await ensureDemoAccounts();
+        await ensureDemoAccounts();
+        assert.equal((await call('/auth/demo')).json.data.profiles.length,2);
+        const owner=await one("SELECT * FROM users WHERE email='admin@peoplepay360.example'");
+        assert.equal(owner.is_demo,false);
+        assert.equal((await call('/auth/demo',{method:'POST',body:{profile:'owner',email:owner.email}})).status,400);
+        for (const profile of ['admin','employee']) {
+          const demo=await call('/auth/demo',{method:'POST',body:{profile}});
+          assert.equal(demo.status,200);
+          assert.equal(demo.json.user.role,profile);
+          assert.equal(demo.json.user.must_change_password,false);
+          assert.equal(demo.json.user.is_demo,true);
+          assert.equal(demo.json.user.password_hash,undefined);
+          assert.notEqual(demo.json.user.id,owner.id);
+          const token=demo.json.accessToken;
+          for(const endpoint of ['/auth/me','/me']) {
+            const permissions=(await call(endpoint,{token})).json.data.permissions;
+            assert.ok(Object.values(permissions).every(p=>p.write==='none' && p.delete==='none'));
+          }
+          const employees=(await call('/employees',{token})).json.data;
+          assert.equal(profile==='employee'?employees.length:employees.length>20,profile==='employee'?1:true);
+          const payslips=await call('/payslips',{token});
+          assert.equal(payslips.status,200);
+          assert.ok(payslips.json.data.length>0);
+          if(profile==='employee') {
+            assert.ok(payslips.json.data.every(p=>p.employee_id===demo.json.user.employee_id));
+            assert.equal((await call('/users',{token})).status,403);
+            assert.equal((await call('/dashboard',{token})).status,403);
+          } else assert.equal((await call('/dashboard',{token})).status,200);
+          for(const [path,method,body] of [
+            ['/employees','POST',{name:'Demo mutation'}],['/users','POST',{}],
+            ['/auth/change-password','POST',{currentPassword:'x',newPassword:'AnotherPassword360!'}],
+            ['/users/'+owner.id,'PATCH',{is_active:false}],['/payruns/1/send','POST',{}],
+          ]) assert.equal((await call(path,{token,method,body})).status,403);
+          process.env.DEMO_READ_ONLY='false';
+          assert.equal((await call('/employees',{token,method:'POST',body:{name:'Still blocked'}})).status,403);
+          process.env.DEMO_READ_ONLY='true';
+          const refreshed=await call('/auth/refresh',{method:'POST',cookie:demo.cookie});
+          assert.equal(refreshed.status,200);
+          assert.equal((await call('/auth/logout',{method:'POST',cookie:refreshed.cookie})).status,204);
+          assert.equal((await call('/auth/me',{token:refreshed.json.accessToken})).status,401);
+        }
+        const ownerLogin=await call('/auth/login',{method:'POST',body:{email:owner.email,password:'AuditNewPassword123!'}});
+        assert.equal(ownerLogin.status,200);
+        assert.equal((await call('/auth/me',{token:ownerLogin.json.accessToken})).json.data.permissions.users.write,'all');
+        await query("UPDATE users SET is_active=FALSE WHERE email='demo.admin@peoplepay360.example'");
+        assert.equal((await call('/auth/demo',{method:'POST',body:{profile:'admin'}})).status,503);
+        assert.equal((await call('/auth/demo')).json.data.profiles.length,1);
+      } finally {
+        process.env.DEMO_LOGIN_ENABLED='false';
+        process.env.DEMO_READ_ONLY='false';
+      }
     });
   } finally {
     if(server) await new Promise(resolve=>server.close(resolve));

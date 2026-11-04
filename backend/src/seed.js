@@ -12,6 +12,7 @@ import {fileURLToPath} from 'node:url';
 import { pool, query, one, tx, migrate, waitForDb } from './db.js';
 import { computePayslip } from './lib/payroll.js';
 import { monthBounds, businessDate } from './lib/dates.js';
+import { ensureDemoAccounts } from './lib/demo.js';
 
 const RESET = process.argv.includes('--reset');
 
@@ -33,6 +34,7 @@ export async function seedDemo() {
   const existing = await one('SELECT COUNT(*)::int n FROM employees');
   if (existing.n > 0 && !RESET) {
     console.log(`Database already has ${existing.n} employees. Use "npm run reset" to start clean.`);
+    await ensureDemoAccounts();
     return;
   }
 
@@ -387,7 +389,7 @@ export async function seedDemo() {
       placeholders.push(`($${o + 1}, $${o + 2}, $${o + 3}, $${o + 4}, $${o + 5})`);
       values.push(...row);
     });
-    await pool.query(
+    await query(
       `INSERT INTO attendance (employee_id, check_in, check_out, status, manual_edit) VALUES ${placeholders.join(', ')}`,
       values
     );
@@ -516,6 +518,7 @@ export async function seedDemo() {
   console.log('\nSeed complete:', counts);
   console.log(`Draft payrun ready to demo: "${curLabel}" (id ${draftRun.id})`);
   });
+  await ensureDemoAccounts();
 }
 
 if (process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {

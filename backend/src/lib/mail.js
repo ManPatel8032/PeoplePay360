@@ -33,17 +33,10 @@ export async function sendPayslipMail(slip, pdfBuffer) {
     : `Payslip — ${slip.period_start} to ${slip.period_end}`;
 
   const message = {
-<<<<<<< HEAD
     from: process.env.MAIL_FROM || 'payroll@peoplepay360.example',
-    to: slip.work_email,
-    subject: `Payslip — ${slip.period_start} to ${slip.period_end}`,
-    text: `Hi ${slip.employee_name},\n\nYour payslip for ${slip.period_start} – ${slip.period_end} is attached.\nNet payable: ${money(slip.net)}\n\n— PeoplePay360 Payroll`,
-=======
-    from: process.env.MAIL_FROM || 'payroll@peoplepay360.local',
     to: targetRecipient,
     subject,
     text: `Hi ${slip.employee_name},\n\nYour payslip for ${slip.period_start} – ${slip.period_end} is attached.\nNet payable: ${money(slip.net)}${isRedirected ? `\n\n(Original recipient: ${slip.work_email})` : ''}\n\n— PeoplePay360 Payroll`,
->>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
     attachments: [{ filename, content: pdfBuffer }],
   };
 

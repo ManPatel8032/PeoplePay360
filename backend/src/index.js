@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 import { migrate, waitForDb, query, pool } from './db.js';
 import { validateInputs } from './lib/validation.js';
-import { attachUser, permissionsFor } from './auth.js';
+import { attachUser, permissionsForUser } from './auth.js';
+import { isReadOnlyDemo } from './lib/demo.js';
 import { ah } from './lib/crud.js';
 import authRouter from './routes/auth.js';
 import usersRouter from './routes/users.js';
@@ -46,8 +47,8 @@ app.use('/api', (req,res,next) => {
   if (req.user?.must_change_password && !['/auth/me','/auth/change-password','/auth/logout','/auth/refresh','/auth/login'].includes(req.path)) {
     return res.status(403).json({error:'Change your password before accessing the application'});
   }
-  if (process.env.DEMO_READ_ONLY === 'true' && req.user?.role !== 'admin' && !['GET','HEAD','OPTIONS'].includes(req.method)
-      && ((!req.path.startsWith('/auth/') && !req.path.endsWith('/eligible') && !req.path.endsWith('/preview')) || req.path==='/auth/change-password')) {
+  if (isReadOnlyDemo(req.user) && !['GET','HEAD','OPTIONS'].includes(req.method)
+      && !['/auth/login','/auth/demo','/auth/logout','/auth/refresh'].includes(req.path)) {
     return res.status(403).json({error:'This showcase account is read-only'});
   }
   next();
@@ -58,7 +59,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/users', usersRouter);
 
 // Backward-compatible me endpoint for demo role switcher
-app.get('/api/me', (req, res) => req.user ? res.json({ data: { user: req.user, permissions: permissionsFor(req.user.role) } }) : res.status(401).json({error:'Authentication required'}));
+app.get('/api/me', (req, res) => req.user ? res.json({ data: { user: req.user, permissions: permissionsForUser(req.user) } }) : res.status(401).json({error:'Authentication required'}));
 
 // HR
 app.use('/api/employees', employees);

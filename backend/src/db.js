@@ -17,32 +17,31 @@ types.setTypeParser(1184, (v) => new Date(v).toISOString());        // TIMESTAMP
 types.setTypeParser(1700, (v) => (v === null ? null : parseFloat(v))); // NUMERIC
 types.setTypeParser(20, (v) => (v === null ? null : parseInt(v, 10))); // BIGINT (count())
 
-const connectionString =
+let connectionString =
   process.env.DATABASE_URL || 'postgres://pp360:pp360@localhost:5433/peoplepay360';
 
 const isSsl =
-  process.env.PGSSL === 'true' ||
+  process.env.DATABASE_SSL === 'true' || process.env.PGSSL === 'true' ||
   connectionString.includes('sslmode=require') ||
   connectionString.includes('ssl=true') ||
   connectionString.includes('neon.tech');
 
+// pg connection-string SSL options override the Pool SSL object. Normalize them
+// when TLS is enabled so a provider URL cannot disable certificate verification.
+if (isSsl) {
+  const url = new URL(connectionString);
+  for (const key of ['sslmode', 'ssl', 'sslcert', 'sslkey', 'sslrootcert']) url.searchParams.delete(key);
+  connectionString = url.toString();
+}
+
 export const pool = new Pool({
   connectionString,
-  ssl: isSsl ? { rejectUnauthorized: false } : undefined,
+  ssl: isSsl ? { rejectUnauthorized: true } : undefined,
   max: 10,
-<<<<<<< HEAD
   connectionTimeoutMillis: 5000,
   idleTimeoutMillis: 30000,
   options: '-c timezone=Asia/Kolkata',
   ...(process.env.DATABASE_SSL === 'true' ? { ssl: { rejectUnauthorized: true } } : {}),
-=======
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000,
-});
-
-pool.on('error', (err) => {
-  console.warn('[db pool] Idle client error:', err.message);
->>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
 });
 pool.on('error', (err) => console.error('Idle database connection failed:', err.message));
 

@@ -20,6 +20,7 @@
  */
 import { one } from './db.js';
 import { verifyAccessToken } from './lib/tokens.js';
+import { isReadOnlyDemo } from './lib/demo.js';
 
 export const ROLES = ['employee', 'hr_manager', 'payroll_user', 'payroll_manager', 'admin'];
 
@@ -58,6 +59,7 @@ export const MATRIX = {
 export function scope(req, module, action = 'read') {
   const role = req.user?.role;
   if (!role) return 'none';
+  if (action !== 'read' && isReadOnlyDemo(req.user)) return 'none';
   return MATRIX[module]?.[role]?.[action] ?? 'none';
 }
 
@@ -70,6 +72,13 @@ export function permissionsFor(role) {
   return out;
 }
 
+export function permissionsForUser(user) {
+  const permissions = permissionsFor(user.role);
+  return isReadOnlyDemo(user)
+    ? Object.fromEntries(Object.entries(permissions).map(([module,p])=>[module,{...p,write:'none',delete:'none'}]))
+    : permissions;
+}
+
 export async function attachUser(req, _res, next) {
   try {
     const authHeader = req.headers.authorization;
@@ -78,7 +87,7 @@ export async function attachUser(req, _res, next) {
       const payload = verifyAccessToken(token);
       if (payload?.id && payload.session_id) {
         const user = await one(
-          `SELECT id, name, email, role, employee_id, is_active, must_change_password
+          `SELECT id, name, email, role, employee_id, is_active, must_change_password, is_demo
              FROM users
             WHERE id = $1 AND is_active = TRUE AND EXISTS (
               SELECT 1 FROM refresh_tokens t WHERE t.id=$2 AND t.user_id=users.id
@@ -101,7 +110,7 @@ export async function attachUser(req, _res, next) {
       const id = Number(req.header('x-user-id')) || 0;
       if (id) {
         const user = await one(
-          `SELECT id, name, email, role, employee_id, is_active, must_change_password
+          `SELECT id, name, email, role, employee_id, is_active, must_change_password, is_demo
              FROM users WHERE id = $1 AND is_active = TRUE`,
           [id]
         );

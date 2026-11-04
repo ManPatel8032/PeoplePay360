@@ -41,7 +41,7 @@ const ROLE_LABEL = {
 };
 
 function AccountMenu() {
-  const { user, logout } = useAuth();
+  const { user, logout, demo } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -74,9 +74,9 @@ function AccountMenu() {
             <div className="meta">{user.email}</div>
             <span className="badge badge-accent" style={{ marginTop: 8 }}>{ROLE_LABEL[user.role] || user.role}</span>
           </div>
-          <button className="account-menu-item" role="menuitem" onClick={() => { setOpen(false); navigate('/change-password'); }}>
+          {!demo && <button className="account-menu-item" role="menuitem" onClick={() => { setOpen(false); navigate('/change-password'); }}>
             Change password
-          </button>
+          </button>}
           <button className="account-menu-item danger" role="menuitem" onClick={async () => { setOpen(false); await logout(); navigate('/login', { replace: true }); }}>
             Sign out
           </button>
@@ -99,7 +99,7 @@ function Shell({ children }) {
       <nav className="nav">
         <div className="nav-inner">
           <div className="brand">PeoplePay<span>360</span></div>
-          {demo && <span className="badge badge-info">Demo</span>}
+          {demo && <span className="badge badge-info" title="Explore synthetic data. Changes are disabled for shared demo profiles.">Read-only demo</span>}
           <div className="nav-links">
             {visible.map((l) => (
               <NavLink key={l.to} to={l.to} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>

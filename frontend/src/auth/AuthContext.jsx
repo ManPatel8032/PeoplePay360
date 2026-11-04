@@ -27,13 +27,14 @@ export function AuthProvider({ children }) {
     setAccessToken(null);
     setUser(null);
     setPermissions({});
+    setDemo(false);
   }, []);
 
   // A dead session anywhere in the app drops us back to logged-out state.
   useEffect(() => { setUnauthorizedHandler(clear); }, [clear]);
 
   const loadMe = useCallback(async () => {
-    const me = await api.get('/auth/me');
+    const me = await api.get('/auth/me', { skipCache: true });
     setUser(me.user);
     setPermissions(me.permissions || {});
     setDemo(!!me.demo);
@@ -59,8 +60,15 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (email, password) => {
     const res = await api.post('/auth/login', { email, password });
     setAccessToken(res.accessToken);
-    setUser(res.user);
-    await loadMe().catch(() => {});
+    // Publish the user and permissions together so routing sees the correct role.
+    await loadMe();
+    return res.user;
+  }, [loadMe]);
+
+  const loginDemo = useCallback(async (profile) => {
+    const res = await api.post('/auth/demo', { profile });
+    setAccessToken(res.accessToken);
+    await loadMe();
     return res.user;
   }, [loadMe]);
 
@@ -94,8 +102,8 @@ export function AuthProvider({ children }) {
   }, [can]);
 
   const value = useMemo(
-    () => ({ user, permissions, demo, booting, login, logout, changePassword, canRead, can }),
-    [user, permissions, demo, booting, login, logout, changePassword, canRead, can]
+    () => ({ user, permissions, demo, booting, login, loginDemo, logout, changePassword, canRead, can }),
+    [user, permissions, demo, booting, login, loginDemo, logout, changePassword, canRead, can]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

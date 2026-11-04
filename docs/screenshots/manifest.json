@@ -1,0 +1,174 @@
+{
+  "seedDate": "2026-11-04",
+  "source": "Real application, isolated synthetic PGlite preview",
+  "screenshots": [
+    {
+      "file": "01-demo-login.png",
+      "title": "Choose an Admin or Employee demo",
+      "role": "public",
+      "path": "/login",
+      "sha256": "f9dc61c732815ddfe91b4429ce4465691c2370397fa793ea5d2fb934ecda161e"
+    },
+    {
+      "file": "02-dashboard.png",
+      "title": "Payroll dashboard and operational insights",
+      "role": "admin",
+      "path": "/dashboard",
+      "sha256": "c1ad877cc51ec4f7d6e5177ed25d8f3f5a876ccad13c8f2da08be91bb03bfcce"
+    },
+    {
+      "file": "03-employee-directory.png",
+      "title": "Employee directory",
+      "role": "admin",
+      "path": "/employees",
+      "sha256": "f78fda8cfae8ccb43277725f67ab59d6b6e2bd9e55fe794674b9977402517d82"
+    },
+    {
+      "file": "04-employee-kanban.png",
+      "title": "People cards across departments",
+      "role": "admin",
+      "path": "/employees",
+      "sha256": "3458f0d4916afdb02a1d12c81124a6cb90f1fc24ce648a550ea3427102e6af26"
+    },
+    {
+      "file": "05-employee-profile.png",
+      "title": "Employee profile and related records",
+      "role": "admin",
+      "path": "/employees",
+      "sha256": "7e0223250307a1ccff9da0acec01242a2ab8cf8285ad5bf0cd6f41fe7b288b70"
+    },
+    {
+      "file": "06-contracts.png",
+      "title": "Effective-dated employment contracts",
+      "role": "admin",
+      "path": "/contracts",
+      "sha256": "38fe6ae5cd32a238bfb6bf2322624b31f3d1bb77f55d4ef1e1e936d32a447f27"
+    },
+    {
+      "file": "07-attendance.png",
+      "title": "Attendance and working hours",
+      "role": "admin",
+      "path": "/attendance",
+      "sha256": "f3b8f675b501d363cab3926efda5eb4c00576a93b1140a1bf74a2205451aa141"
+    },
+    {
+      "file": "08-leave-requests.png",
+      "title": "Leave requests and balances",
+      "role": "admin",
+      "path": "/time-off?tab=requests",
+      "sha256": "a6741b330f014ec93fe068a8195cf1d5319b05cad4e2296f0dddc17440d6ef47"
+    },
+    {
+      "file": "09-leave-allocations.png",
+      "title": "Leave allocations",
+      "role": "admin",
+      "path": "/time-off?tab=allocations",
+      "sha256": "1aabc6c6f3f27edb486c4a1f472e8cf23a5619a099f48df63d9f8a331b26971a"
+    },
+    {
+      "file": "10-leave-types.png",
+      "title": "Leave policy configuration",
+      "role": "admin",
+      "path": "/time-off?tab=types",
+      "sha256": "063b40566d7dba9f1488a77b869045b45e3573d5f80c47a6f534eb8900cf7e85"
+    },
+    {
+      "file": "11-schedules.png",
+      "title": "Working schedules",
+      "role": "admin",
+      "path": "/schedules",
+      "sha256": "86407faf91201800a87e1de3ffa89d6c754f3ff36507fd460bdbc0e800240262"
+    },
+    {
+      "file": "12-schedule-details.png",
+      "title": "Weekly shift and break details",
+      "role": "admin",
+      "path": "/schedules",
+      "sha256": "391468397bcf1ef0db6e5f092dd01cac29f49a619079910104b9a2dc182fe2cb"
+    },
+    {
+      "file": "13-payruns.png",
+      "title": "Monthly payroll batches",
+      "role": "admin",
+      "path": "/payroll",
+      "sha256": "7fb3e7aff48edf5443c2f42871026d36926b8832660c6a1af404a8dd490c0dfb"
+    },
+    {
+      "file": "14-payrun-detail.png",
+      "title": "Paid batch with employee salary breakdown",
+      "role": "admin",
+      "path": "/payroll",
+      "sha256": "ac9f2e9f061ac798d3993fa7690ab9629ad30bb485c44fa8e72a976b1150e766"
+    },
+    {
+      "file": "15-payslips.png",
+      "title": "Paid payslip register",
+      "role": "admin",
+      "path": "/payslips?state=paid",
+      "sha256": "d7da7ac1378c494c23c6ad8025d1072b5a88140b55b85ac6d4bde4c940a8b40c"
+    },
+    {
+      "file": "16-payslip-detail.png",
+      "title": "Itemized earnings, deductions and net pay",
+      "role": "admin",
+      "path": "/payslips?state=paid",
+      "sha256": "539746c50d102a488bd805c132a1e1b02c001835c113e2cfee2cbd39f7535404"
+    },
+    {
+      "file": "17-salary-structures.png",
+      "title": "Reusable salary structures",
+      "role": "admin",
+      "path": "/config",
+      "sha256": "eb09e0117c4677f8312936e6ecc526cccaaee2e2a2fb888164f918b86de2a783"
+    },
+    {
+      "file": "18-salary-rules.png",
+      "title": "Ordered salary calculation rules",
+      "role": "admin",
+      "path": "/config",
+      "sha256": "ee5f1ba1d07325734825a76dab2c2dc4f55d5843acacf28496915b7e9c9a2e37"
+    },
+    {
+      "file": "19-user-administration.png",
+      "title": "Role and account overview",
+      "role": "admin",
+      "path": "/users",
+      "sha256": "3aa2c2c672d5de7ec4bba404fd8c2265b727e90cee71fdbef42850ead0364af6"
+    },
+    {
+      "file": "20-employee-self-service.png",
+      "title": "Rohan Mehta employee self-service",
+      "role": "employee",
+      "path": "/employees",
+      "sha256": "8d5491e4836590f2a7a9337c3d2a559e5b8296ac9c043173c604f907f8676fa4"
+    },
+    {
+      "file": "21-my-attendance.png",
+      "title": "Employee attendance history",
+      "role": "employee",
+      "path": "/attendance",
+      "sha256": "765df5f21fafb1746b56155262e4539ca6a2d3c302d72b0dd744639773d66051"
+    },
+    {
+      "file": "22-my-leave.png",
+      "title": "Employee leave balances",
+      "role": "employee",
+      "path": "/time-off",
+      "sha256": "02866ecc75fa5378f45a1d64373c93e4880362f727570541bab6756603ceb3cc"
+    },
+    {
+      "file": "23-my-payslips.png",
+      "title": "Employee payslip history",
+      "role": "employee",
+      "path": "/payslips",
+      "sha256": "19053ee85ce7cbb923fd1d13639ee78cabec50cc34a1ac46cf4dc7e32e68fd12"
+    },
+    {
+      "file": "24-mobile-profile.png",
+      "title": "Employee profile on mobile",
+      "role": "employee",
+      "path": "/employees",
+      "sha256": "047054f7e53100428d1e05197405936e9106330c8e9b2f3eeb715d4436471ead"
+    }
+  ]
+}

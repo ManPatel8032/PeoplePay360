@@ -301,15 +301,8 @@ export function Modal({ title, onClose, children, width = 560 }) {
   return (
     <div
       onClick={onClose}
-<<<<<<< HEAD
       style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', zIndex: 50,
                display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
-=======
-      style={{
-        position:   'fixed', inset: 0, background: 'rgb(15 23 42 / .45)', zIndex: 50,
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16
-      }}
->>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
     >
       <div
         onClick={(e) => e.stopPropagation()}

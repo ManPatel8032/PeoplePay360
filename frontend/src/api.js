@@ -12,14 +12,17 @@
 let accessToken = null;
 let onUnauthorized = null;
 
-export const setAccessToken = (t) => { accessToken = t; };
+export const setAccessToken = (t) => {
+  if (accessToken !== t) clearApiCache();
+  accessToken = t;
+};
 export const getAccessToken = () => accessToken;
 
 /** AuthProvider registers a callback so a dead session can bounce to /login. */
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 
 /** Endpoints that must never trigger the refresh-and-retry loop. */
-const NO_RETRY = ['/auth/login', '/auth/refresh', '/auth/logout'];
+const NO_RETRY = ['/auth/login', '/auth/demo', '/auth/refresh', '/auth/logout'];
 
 let refreshInFlight = null;
 
@@ -33,7 +36,7 @@ export function refreshAccessToken() {
       .then(async (res) => {
         if (!res.ok) throw new Error('refresh failed');
         const json = await res.json();
-        accessToken = json.accessToken;
+        setAccessToken(json.accessToken);
         return accessToken;
       })
       .finally(() => { refreshInFlight = null; });
@@ -60,7 +63,7 @@ async function request(method, path, body) {
       await refreshAccessToken();
       res = await send(method, path, body);
     } catch {
-      accessToken = null;
+      setAccessToken(null);
       onUnauthorized?.();
       const err = new Error('Your session has expired. Please log in again.');
       err.status = 401;
@@ -77,7 +80,7 @@ async function request(method, path, body) {
     err.fields = json.fields;
     err.blockers = json.blockers;
     if (res.status === 401 && !NO_RETRY.includes(path)) {
-      accessToken = null;
+      setAccessToken(null);
       onUnauthorized?.();
     }
     throw err;
@@ -86,8 +89,10 @@ async function request(method, path, body) {
 }
 
 const apiCache = new Map();
+let cacheGeneration = 0;
 
 export function clearApiCache(prefix = '') {
+  cacheGeneration += 1;
   if (!prefix) {
     apiCache.clear();
   } else {
@@ -99,6 +104,7 @@ export function clearApiCache(prefix = '') {
 
 export const api = {
   get: (p, options = {}) => {
+    const generation = cacheGeneration;
     const cached = apiCache.get(p);
     const now = Date.now();
     // Serve from cache if younger than 60 seconds
@@ -107,6 +113,7 @@ export const api = {
       if (now - cached.timestamp > 4000) {
         request('GET', p)
           .then((fresh) => {
+            if (generation !== cacheGeneration) return;
             apiCache.set(p, { data: fresh, timestamp: Date.now() });
             window.dispatchEvent(new CustomEvent('api-cache-updated', { detail: { path: p, data: fresh } }));
           })
@@ -115,6 +122,7 @@ export const api = {
       return Promise.resolve(cached.data);
     }
     return request('GET', p).then((data) => {
+      if (generation !== cacheGeneration) return data;
       apiCache.set(p, { data, timestamp: Date.now() });
       window.dispatchEvent(new CustomEvent('api-cache-updated', { detail: { path: p, data } }));
       return data;

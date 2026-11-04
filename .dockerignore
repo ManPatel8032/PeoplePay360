@@ -12,3 +12,6 @@ client
 *.dump
 *.backup
 coverage
+docs/screenshots
+e2e
+playwright.config.mjs

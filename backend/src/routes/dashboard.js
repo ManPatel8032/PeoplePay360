@@ -21,50 +21,6 @@ router.get('/', can('dashboard', 'read'), ah(async (req, res) => {
   const empFilter = `($3::int IS NULL OR e.department_id = $3) AND ($4::text IS NULL OR e.employee_type = $4)`;
   const p = [period_start, period_end, dept, etype];
 
-<<<<<<< HEAD
-  const kpi = await one(
-    `SELECT
-       COALESCE(SUM(ps.net),0)                       AS total_net,
-       COALESCE(SUM(ps.gross),0)                     AS total_gross,
-       COUNT(ps.id)::int                             AS payslip_count,
-       COALESCE(AVG(ps.net) FILTER (WHERE ps.state IN ('computed','validated','paid')),0)             AS avg_salary,
-       COUNT(*) FILTER (WHERE ps.state='paid')::int  AS paid_count,
-       COUNT(*) FILTER (WHERE ps.state='draft')::int AS draft_count
-     FROM payslips ps JOIN employees e ON e.id = ps.employee_id
-     WHERE ps.state<>'cancelled' AND ps.period_start >= $1 AND ps.period_end <= $2 AND ${empFilter}`, p
-  );
-
-  const headcount = await one(
-    `SELECT COUNT(*)::int AS total,
-            COUNT(*) FILTER (WHERE e.status='active')::int AS active,
-            COUNT(*) FILTER (WHERE e.status='on_leave')::int AS on_leave
-       FROM employees e WHERE ($1::int IS NULL OR e.department_id=$1) AND ($2::text IS NULL OR e.employee_type=$2)`,
-    [dept, etype]
-  );
-
-  // Salary cost by department
-  const byDepartment = await query(
-    `SELECT COALESCE(d.name,'Unassigned') AS department,
-            COUNT(DISTINCT e.id)::int     AS headcount,
-            COALESCE(SUM(ps.net),0)       AS net,
-            COALESCE(SUM(ps.gross),0)     AS gross
-       FROM employees e
-       LEFT JOIN departments d ON d.id = e.department_id
-       LEFT JOIN payslips ps ON ps.employee_id = e.id
-            AND ps.period_start >= $1 AND ps.period_end <= $2 AND ps.state<>'cancelled'
-      WHERE ${empFilter}
-      GROUP BY d.name ORDER BY net DESC`, p
-  );
-
-  // Monthly net salary trend
-  const trend = await query(
-    `SELECT to_char(date_trunc('month', ps.period_start), 'YYYY-MM') AS month,
-            COALESCE(SUM(ps.net),0) AS net, COUNT(*)::int AS payslips
-       FROM payslips ps JOIN employees e ON e.id = ps.employee_id
-      WHERE ps.state<>'cancelled' AND ps.period_start >= $1 AND ps.period_end <= $2 AND ${empFilter}
-      GROUP BY 1 ORDER BY 1`, p
-  );
-=======
   const [
     kpi,
     headcount,
@@ -82,11 +38,11 @@ router.get('/', can('dashboard', 'read'), ah(async (req, res) => {
          COALESCE(SUM(ps.net),0)                       AS total_net,
          COALESCE(SUM(ps.gross),0)                     AS total_gross,
          COUNT(ps.id)::int                             AS payslip_count,
-         COALESCE(AVG(NULLIF(ps.net,0)),0)             AS avg_salary,
+         COALESCE(AVG(ps.net) FILTER (WHERE ps.state IN ('computed','validated','paid')),0)             AS avg_salary,
          COUNT(*) FILTER (WHERE ps.state='paid')::int  AS paid_count,
          COUNT(*) FILTER (WHERE ps.state='draft')::int AS draft_count
        FROM payslips ps JOIN employees e ON e.id = ps.employee_id
-       WHERE ps.period_start >= $1 AND ps.period_end <= $2 AND ${empFilter}`, p
+       WHERE ps.state<>'cancelled' AND ps.period_start >= $1 AND ps.period_end <= $2 AND ${empFilter}`, p
     ),
     one(
       `SELECT COUNT(*)::int AS total,
@@ -103,7 +59,7 @@ router.get('/', can('dashboard', 'read'), ah(async (req, res) => {
          FROM employees e
          LEFT JOIN departments d ON d.id = e.department_id
          LEFT JOIN payslips ps ON ps.employee_id = e.id
-              AND ps.period_start >= $1 AND ps.period_end <= $2
+              AND ps.period_start >= $1 AND ps.period_end <= $2 AND ps.state<>'cancelled'
         WHERE ${empFilter}
         GROUP BY d.name ORDER BY net DESC`, p
     ),
@@ -111,7 +67,7 @@ router.get('/', can('dashboard', 'read'), ah(async (req, res) => {
       `SELECT to_char(date_trunc('month', ps.period_start), 'YYYY-MM') AS month,
               COALESCE(SUM(ps.net),0) AS net, COUNT(*)::int AS payslips
          FROM payslips ps JOIN employees e ON e.id = ps.employee_id
-        WHERE ps.period_start >= $1 AND ps.period_end <= $2 AND ${empFilter}
+        WHERE ps.state<>'cancelled' AND ps.period_start >= $1 AND ps.period_end <= $2 AND ${empFilter}
         GROUP BY 1 ORDER BY 1`, p
     ),
     one(
@@ -160,7 +116,6 @@ router.get('/', can('dashboard', 'read'), ah(async (req, res) => {
         GROUP BY e.name, ps.period_start HAVING COUNT(*) > 1`, p
     ),
   ]);
->>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
 
   const alerts = [];
   if (noBank?.n) alerts.push({ level: 'error', message: `${noBank.n} employee(s) missing bank details`, link: '/employees?missing_bank=true' });

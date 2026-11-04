@@ -54,7 +54,7 @@ async function wouldOrphanAdmins(userId, { role, is_active }) {
 
   const others = await one(
     `SELECT COUNT(*)::int n FROM users
-      WHERE role = 'admin' AND is_active = TRUE AND id <> $1`,
+      WHERE role = 'admin' AND is_active = TRUE AND NOT is_demo AND id <> $1`,
     [userId]
   );
   return others.n === 0;

@@ -646,7 +646,7 @@ export default function TimeOffPage() {
           </p>
         </div>
         <div className="row">
-          {activeTab === 'requests' && !isAdmin && (
+          {activeTab === 'requests' && !isAdmin && can('timeoff', 'write') !== 'none' && (
             <button className="btn btn-primary" onClick={openNewRequestModal}>
               + Request Time Off
             </button>

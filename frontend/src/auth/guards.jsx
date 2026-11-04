@@ -2,8 +2,6 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext.jsx';
 
-const ROLES = ['employee', 'hr_manager', 'payroll_user', 'payroll_manager', 'admin'];
-
 function Booting() {
   return (
     <div className="state" style={{ paddingTop: 96 }}>
@@ -14,11 +12,13 @@ function Booting() {
 
 /** Logged out -> /login, remembering where they were headed. */
 export function RequireAuth({ children }) {
-  const { user, booting } = useAuth();
+  const { user, booting, demo } = useAuth();
   const location = useLocation();
 
   if (booting) return <Booting />;
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
+  if (demo && location.pathname === '/change-password') return <Navigate to="/" replace />;
+  if (user.must_change_password && location.pathname !== '/change-password') return <Navigate to="/change-password" replace />;
 
   return children;
 }
@@ -31,7 +31,7 @@ export function RequireRole({ module, children }) {
   if (!user) return <Navigate to="/login" replace />;
 
   const need = permissions?.[module]?.read;
-  const allowed = need && ROLES.indexOf(user.role) >= ROLES.indexOf(need);
+  const allowed = need === 'all' || need === 'own';
 
   if (!allowed) {
     return (
@@ -51,6 +51,6 @@ export function RequireRole({ module, children }) {
 export function RedirectIfAuthed({ children }) {
   const { user, booting } = useAuth();
   if (booting) return <Booting />;
-  if (user) return <Navigate to="/dashboard" replace />;
+  if (user) return <Navigate to="/" replace />;
   return children;
 }

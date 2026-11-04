@@ -514,3 +514,20 @@ tbody tr.clickable:hover { background: var(--surface-2); cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.demo-access { margin: 24px 0 20px; }
+.demo-access-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 10px; font-weight: 800; letter-spacing: .1em; color: var(--text-muted); }
+.demo-readonly { background: #eaf5fd; color: #2478b8; border-radius: 30px; padding: 5px 9px; letter-spacing: 0; }
+.demo-profiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.demo-profile { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px; border: 1px solid #c5dbf3; border-radius: 14px; text-align: left; background: #f3f8ff; color: #3c4c5c; font: inherit; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.demo-profile:hover { border-color: #0454d9; box-shadow: 0 4px 18px #0454d914; }
+.demo-profile:disabled { cursor: wait; opacity: .65; }
+.demo-profile strong { font-size: 15px; color: #0454d9; }
+.demo-profile > span:not(.demo-profile-mark) { font-size: 12px; line-height: 1.55; }
+.demo-profile-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: #0454d9; color: white; font-weight: 800; }
+.demo-profile-employee { background: #f1faff; }
+.demo-profile-employee .demo-profile-mark { background: #2478b8; }
+.demo-profile-cta { color: #0454d9; font-weight: 700; margin-top: auto; padding-top: 4px; }
+.demo-access-note { font-size: 11px; color: var(--text-muted); text-align: center; margin: 14px 0 22px; }
+.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--text-muted); font-size: 11px; }
+.auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: #d9e5ef; }
+@media (max-width: 380px) { .demo-profiles { grid-template-columns: 1fr; } }

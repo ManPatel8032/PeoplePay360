@@ -4,7 +4,8 @@ import crypto from 'node:crypto';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { query, tx } from '../db.js';
-import { permissionsFor } from '../auth.js';
+import { permissionsForUser } from '../auth.js';
+import { DEMO_PROFILES, demoLoginEnabled, availableDemoProfiles, isReadOnlyDemo } from '../lib/demo.js';
 import { ah } from '../lib/crud.js';
 import { signAccessToken, generateRefreshToken, hashToken, setRefreshTokenCookie,
   clearRefreshTokenCookie, REFRESH_COOKIE_NAME } from '../lib/tokens.js';
@@ -12,13 +13,6 @@ import { signAccessToken, generateRefreshToken, hashToken, setRefreshTokenCookie
 export const authRouter = Router();
 const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'),10);
 const safeUser = ({password_hash, ...user}) => user;
-function userPermissions(user) {
-  const permissions=permissionsFor(user.role);
-  if(process.env.DEMO_READ_ONLY==='true' && user.role!=='admin') {
-    return Object.fromEntries(Object.entries(permissions).map(([module,p])=>[module,{...p,write:'none',delete:'none'}]));
-  }
-  return permissions;
-}
 export const loginLimiter = rateLimit({windowMs:15*60*1000,max:10,skipSuccessfulRequests:true,
   standardHeaders:true,legacyHeaders:false,
   handler:(_req,res)=>res.status(429).json({error:'Too many attempts. Try again shortly.'})});
@@ -33,6 +27,25 @@ async function newSession(c,user,agent) {
     VALUES ($1,$2,now()+interval '7 days',$3) RETURNING id`,[user.id,hashToken(raw),agent||null]);
   return {raw,accessToken:signAccessToken(user,session.id)};
 }
+
+authRouter.get('/demo',ah(async(_req,res)=>{
+  res.json({data:{profiles:await availableDemoProfiles()}});
+}));
+
+authRouter.post('/demo',loginLimiter,ah(async(req,res)=>{
+  if (!demoLoginEnabled()) return res.status(404).json({error:'Demo access is not enabled'});
+  const profile = Object.hasOwn(DEMO_PROFILES, req.body.profile) ? DEMO_PROFILES[req.body.profile] : null;
+  if (!profile) return res.status(400).json({error:'Choose the Admin or Employee demo'});
+  const result=await tx(async(c)=>{
+    const {rows:[user]}=await c.query('SELECT * FROM users WHERE email=$1 FOR UPDATE',[profile.email]);
+    if (!user?.is_active || !user.is_demo || user.role!==profile.role || user.must_change_password || (profile.role==='employee'&&!user.employee_id)) return null;
+    await c.query('UPDATE users SET last_login_at=now() WHERE id=$1',[user.id]);
+    return {user:safeUser(user),...await newSession(c,user,req.headers['user-agent'])};
+  });
+  if (!result) return res.status(503).json({error:'This demo profile is unavailable. Please try again later.'});
+  setRefreshTokenCookie(res,result.raw);
+  res.json({user:result.user,accessToken:result.accessToken});
+}));
 
 authRouter.post('/login',loginLimiter,ah(async(req,res)=>{
   const parsed=loginSchema.safeParse(req.body);
@@ -88,7 +101,7 @@ authRouter.post('/logout',ah(async(req,res)=>{
 }));
 authRouter.get('/me',ah(async(req,res)=>{
   if(!req.user) return res.status(401).json({error:'Authentication required'});
-  res.json({data:{user:req.user,permissions:userPermissions(req.user),demo:process.env.DEMO_READ_ONLY==='true'}});
+  res.json({data:{user:req.user,permissions:permissionsForUser(req.user),demo:isReadOnlyDemo(req.user)}});
 }));
 authRouter.post('/change-password',ah(async(req,res)=>{
   if(!req.user) return res.status(401).json({error:'Authentication required'});

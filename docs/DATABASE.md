@@ -11,7 +11,7 @@ The operational entities use separate tables, atomic attributes, primary keys, f
 | `job_position_departments` | Composite-key relationship identifying valid department/title combinations |
 | `working_schedules`, `schedule_lines` | Schedule metadata and nonoverlapping weekly intervals; weekly hours are derived |
 | `employees` | Current employee profile, department/title assignment and reporting line |
-| `users` | Independent account identity and credentials; optional unique employee link |
+| `users` | Independent account identity and credentials; optional unique employee link; `is_demo` marks permanently read-only shared showcase identities |
 | `refresh_tokens` | Hashed, expiring, revocable login sessions |
 | `contracts` | Effective-dated employment terms; independent historical department, title, schedule and pay |
 | `salary_structures`, `salary_rules` | Ordered compensation configuration; rule codes are unique within a structure |

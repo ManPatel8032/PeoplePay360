@@ -25,9 +25,12 @@
     "db:export": "node backend/src/database-transfer.js export",
     "db:restore": "node backend/src/database-transfer.js restore",
     "test:postgres": "node --test backend/test/database.test.mjs",
-    "preview:demo": "npm run build && node backend/test/preview.mjs"
+    "preview:demo": "npm run build && node backend/test/preview.mjs",
+    "test:ui": "playwright test",
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.64.1",
     "concurrently": "^9.1.2"
   },
   "engines": {

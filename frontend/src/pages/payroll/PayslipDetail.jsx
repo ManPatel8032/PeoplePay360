@@ -122,9 +122,9 @@ export default function PayslipDetail({ payslipId, onBack }) {
             <button className="btn" onClick={downloadPdf} disabled={downloading}>
               {downloading ? 'Downloading…' : '📄 Download PDF'}
             </button>
-            <button className="btn" onClick={sendEmail} disabled={sending}>
+            {canWritePayroll && ['validated','paid'].includes(slip.state) && <button className="btn" onClick={sendEmail} disabled={sending}>
               {sending ? 'Sending…' : '📧 Email'}
-            </button>
+            </button>}
             {canDeleteSlip && !['validated', 'paid'].includes(slip.state) && (
               <button className="btn btn-danger" onClick={deletePayslip} disabled={deleting}>
                 {deleting ? 'Deleting…' : 'Delete Payslip'}

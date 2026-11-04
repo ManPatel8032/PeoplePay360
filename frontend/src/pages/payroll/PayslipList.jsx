@@ -94,7 +94,7 @@ export default function PayslipList() {
     <>
       <div className="page-head">
         <div>
-          <h2>All Payslips</h2>
+          <h2>{can('payslips', 'read') === 'own' ? 'My Payslips' : 'All Payslips'}</h2>
           <p className="meta">Individual payslips across all payruns</p>
         </div>
       </div>

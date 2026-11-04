@@ -28,7 +28,8 @@ const fmtDate = (v) =>
   v ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Never';
 
 export default function UsersPage() {
-  const { user: me } = useAuth();
+  const { user: me, can } = useAuth();
+  const canManageUsers = can('users', 'write') !== 'none';
   const rows = useApi(() => api.get('/users'), []);
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -123,6 +124,7 @@ export default function UsersPage() {
     {
       key: 'actions', label: '', align: 'right',
       render: (r) => {
+        if (!canManageUsers) return null;
         if (!hasLogin(r)) {
           return (
             <button className="btn btn-sm btn-primary" onClick={() => setCreating(r)}>
@@ -161,7 +163,7 @@ export default function UsersPage() {
           <h1>User Administration</h1>
           <p className="meta">Every employee, and whether they hold a login. Admin only.</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setCreating({})}>+ New Login</button>
+        {canManageUsers && <button className="btn btn-primary" onClick={() => setCreating({})}>+ New Login</button>}
       </div>
 
       {banner && <div style={{ marginBottom: 16 }}><Alert level="info">{banner}</Alert></div>}

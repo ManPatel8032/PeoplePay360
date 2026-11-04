@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="310" viewBox="0 0 1200 310" role="img" aria-labelledby="title desc">
+  <title id="title">PeoplePay360</title>
+  <desc id="desc">From employee records to every payslip. HR and payroll portfolio project.</desc>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f3f8ff"/><stop offset="1" stop-color="#e4f4fd"/></linearGradient></defs>
+  <rect width="1200" height="310" rx="24" fill="url(#bg)"/>
+  <path d="M850 0h326q24 0 24 24v262q0 24-24 24H968z" fill="#0454d9"/>
+  <circle cx="1150" cy="60" r="120" fill="#2478b8" opacity=".55"/>
+  <circle cx="1200" cy="290" r="160" fill="#80ccf3" opacity=".16"/>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="54" y="63" fill="#2478b8" font-size="12" font-weight="700" letter-spacing="3">HR &amp; PAYROLL PLATFORM</text>
+    <text x="50" y="145" fill="#3c4c5c" font-size="68" font-weight="700">PeoplePay<tspan fill="#0454d9">360</tspan></text>
+    <text x="54" y="189" fill="#3c4c5c" font-size="23">From employee records to every payslip.</text>
+    <text x="54" y="252" fill="#2478b8" font-size="13" font-weight="600" letter-spacing="1">PEOPLE · TIME · LEAVE · PAYROLL</text>
+    <text x="1005" y="86" fill="#fff" font-size="35" font-weight="700">25</text><text x="1065" y="83" fill="#dbeeff" font-size="15">profiles</text>
+    <text x="1005" y="155" fill="#fff" font-size="35" font-weight="700">05</text><text x="1065" y="152" fill="#dbeeff" font-size="15">roles</text>
+    <text x="1005" y="224" fill="#fff" font-size="35" font-weight="700">06</text><text x="1065" y="221" fill="#dbeeff" font-size="15">departments</text>
+  </g>
+  <g transform="translate(54 274)"><rect width="62" height="4" rx="2" fill="#0454d9"/><rect x="70" width="62" height="4" rx="2" fill="#80ccf3"/><rect x="140" width="62" height="4" rx="2" fill="#2478b8"/><rect x="210" width="62" height="4" rx="2" fill="#a86d53"/><rect x="280" width="62" height="4" rx="2" fill="#93aabf"/><rect x="350" width="62" height="4" rx="2" fill="#3c4c5c"/></g>
+</svg>

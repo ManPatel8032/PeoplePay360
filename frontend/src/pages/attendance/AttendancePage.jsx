@@ -68,6 +68,7 @@ export default function AttendancePage() {
   const isEmployee = user?.role === 'employee';
   const isSelfOnly = isEmployee || isPayroll;
   const canManageAll = can('attendance', 'write') === 'all';
+  const canWriteAttendance = can('attendance', 'write') !== 'none';
 
   const [searchParams, setSearchParams] = useSearchParams();
   const employeeIdFilter = searchParams.get('employee_id') || '';
@@ -411,7 +412,7 @@ export default function AttendancePage() {
         if (!r.check_out) {
           const isOwnRecord = Number(r.employee_id) === Number(user?.employee_id);
           const isStale = isMissingActive || (Date.now() - new Date(r.check_in).getTime() > 16 * 3600 * 1000);
-          const canClose = isOwnRecord || isHRManager || isAdmin;
+          const canClose = canWriteAttendance && (isOwnRecord || isHRManager || isAdmin);
           return (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {isStale ? (
@@ -467,7 +468,7 @@ export default function AttendancePage() {
         )
       ),
     },
-  ], [setSearchParams, isSelfOnly, user?.employee_id, missingOnly, statusFilter, isHRManager, isAdmin]);
+  ], [setSearchParams, isSelfOnly, user?.employee_id, missingOnly, statusFilter, isHRManager, isAdmin, canWriteAttendance]);
 
   return (
     <>
@@ -487,7 +488,7 @@ export default function AttendancePage() {
               >
                 {isMissingActive ? `✓ Showing Missed (${missingCheckoutCount})` : `Filter Missed Check-outs (${missingCheckoutCount})`}
               </button>
-              {missingCheckoutCount > 0 && (
+              {missingCheckoutCount > 0 && canWriteAttendance && (
                 <button
                   id="btn-head-close-all"
                   className="btn btn-danger"
@@ -500,7 +501,7 @@ export default function AttendancePage() {
               )}
             </>
           )}
-          {!isAdmin && (
+          {!isAdmin && canWriteAttendance && (
             <button className="btn btn-primary" onClick={openCreateModal}>
               + Log Attendance Entry
             </button>
@@ -509,7 +510,7 @@ export default function AttendancePage() {
       </div>
 
       {/* Quick Check-in / Check-out Banner (Hidden for Admin) */}
-      {!isAdmin && (
+      {!isAdmin && canWriteAttendance && (
         <Card
           className="card"
           style={{

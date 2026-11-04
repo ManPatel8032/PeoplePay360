@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import AuthLayout from './AuthLayout.jsx';
+import { api } from '../../api.js';
 
 /** Server messages are already user-safe; this only adds guidance per status. */
 function hintFor(status) {
@@ -12,7 +13,17 @@ function hintFor(status) {
 }
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, loginDemo } = useAuth();
+  const [profiles, setProfiles] = useState([]);
+  const [selectedDemo, setSelectedDemo] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.get('/auth/demo', { skipCache: true }).then(data => {
+      if (alive) setProfiles(data.profiles || []);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,6 +32,21 @@ export default function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(null);
+
+  async function openDemo(profile) {
+    setSubmitting(true);
+    setSelectedDemo(profile);
+    setError(null);
+    try {
+      await loginDemo(profile);
+      setDone('/');
+    } catch (err) {
+      setError({ message: err.message, hint: hintFor(err.status) });
+    } finally {
+      setSubmitting(false);
+      setSelectedDemo(null);
+    }
+  }
 
   function validate() {
     const errs = {};
@@ -38,7 +64,7 @@ export default function LoginPage() {
 
     setSubmitting(true);
     try {
-      const user = await login(email.trim(), password);
+      await login(email.trim(), password);
       setDone('/');
     } catch (err) {
       setError({ message: err.message, hint: hintFor(err.status) });
@@ -52,10 +78,28 @@ export default function LoginPage() {
 
   return (
     <AuthLayout
-      title="Sign in"
-      subtitle="HR and payroll operations for your organisation."
-      footer="Need an account? Contact your HR administrator."
+      title={profiles.length ? 'Your people. One place.' : 'Sign in'}
+      subtitle={profiles.length ? 'Explore PeoplePay360 from two perspectives.' : 'HR and payroll operations for your organisation.'}
+      footer={profiles.length ? 'Demo profiles use fictional data. Your organisation account stays separate.' : 'Need an account? Contact your HR administrator.'}
     >
+      {profiles.length > 0 && (
+        <section className="demo-access" aria-label="Try the demo">
+          <div className="demo-access-heading"><span>TRY THE LIVE EXPERIENCE</span><span className="demo-readonly">Read-only</span></div>
+          <div className="demo-profiles">
+            {profiles.map(profile => (
+              <button key={profile.id} type="button" className={`demo-profile demo-profile-${profile.id}`}
+                disabled={submitting} onClick={() => openDemo(profile.id)}>
+                <span className="demo-profile-mark" aria-hidden="true">{profile.id === 'admin' ? 'A' : 'R'}</span>
+                <strong>{selectedDemo === profile.id ? 'Opening demo…' : profile.label}</strong>
+                <span>{profile.description}</span>
+                <span className="demo-profile-cta">Explore {profile.id === 'admin' ? 'workspace' : 'my profile'} <span aria-hidden="true">→</span></span>
+              </button>
+            ))}
+          </div>
+          <p className="demo-access-note">No signup. No password. Sample data ready to explore.</p>
+          <div className="auth-divider"><span>or sign in to your account</span></div>
+        </section>
+      )}
       <form onSubmit={onSubmit} noValidate>
         {error && (
           <div className="alert alert-error" role="alert" style={{ marginBottom: 16, display: 'block' }}>
@@ -73,7 +117,7 @@ export default function LoginPage() {
             name="email"
             autoComplete="email"
             autoFocus
-            placeholder="you@peoplepay360.com"
+            placeholder="you@company.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             aria-invalid={!!fieldErrors.email}
@@ -108,7 +152,7 @@ export default function LoginPage() {
         </div>
 
         <button className="btn btn-primary" type="submit" disabled={submitting} style={{ width: '100%', justifyContent: 'center' }}>
-          {submitting ? 'Signing in…' : 'Sign in'}
+          {submitting && !selectedDemo ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
     </AuthLayout>

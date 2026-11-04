@@ -207,15 +207,11 @@ allocations.post('/', can('allocations', 'write'), ah(async (req, res) => {
 }));
 
 allocations.post('/:id/approve', can('allocations', 'write'), ah(async (req, res) => {
-<<<<<<< HEAD
   const own=await one('SELECT employee_id FROM allocations WHERE id=$1',[req.params.id]);
+  if (!own) return res.status(404).json({error:'Not found'});
+  const blocked = await blockPrivilegedManagement(req, own.employee_id, 'HR');
+  if (blocked) return res.status(blocked.status).json(blocked.body);
   if(own?.employee_id===req.user.employee_id && req.user.role!=='admin') return res.status(403).json({error:'You cannot approve your own allocation'});
-=======
-  const existing = await one('SELECT employee_id FROM allocations WHERE id = $1', [req.params.id]);
-  if (!existing) return res.status(404).json({ error: 'Not found' });
-  const blockedPriv = await blockPrivilegedManagement(req, existing.employee_id, 'HR');
-  if (blockedPriv) return res.status(blockedPriv.status).json(blockedPriv.body);
->>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
   const row = await one("UPDATE allocations SET state='approved' WHERE id=$1 RETURNING id", [req.params.id]);
   const full = await one(`${ALLOC_SQL} WHERE a.id = $1`, [row.id]);
   res.json({
@@ -597,12 +593,9 @@ requests.post('/:id/approve', can('timeoff_approve', 'write'), ah(async (req, re
   const out = await tx(async (c) => {
     const { rows: [r] } = await c.query('SELECT * FROM time_off_requests WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (!r) return { status: 404, body: { error: 'Not found' } };
-<<<<<<< HEAD
+    const blocked = await blockPrivilegedManagement(req, r.employee_id, 'HR');
+    if (blocked) return {status:blocked.status,body:blocked.body};
     if(r.employee_id===req.user.employee_id && req.user.role!=='admin') return {status:403,body:{error:'You cannot approve your own leave'}};
-=======
-    const blockedPriv = await blockPrivilegedManagement(req, r.employee_id, 'HR');
-    if (blockedPriv) return { status: blockedPriv.status, body: blockedPriv.body };
->>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
     await c.query('SELECT id FROM employees WHERE id = $1 FOR UPDATE', [r.employee_id]);
 
     if (!['draft','to_approve'].includes(r.state)) return {status:400,body:{error:'Only pending requests can be approved'}};

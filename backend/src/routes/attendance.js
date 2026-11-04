@@ -242,14 +242,10 @@ attendance.post('/check-in', can('attendance', 'write'), ah(async (req, res) => 
   }
   const employeeId = selfId;
 
-<<<<<<< HEAD
-  const stale=await one("SELECT id FROM attendance WHERE employee_id=$1 AND check_out IS NULL AND check_in<NOW()-INTERVAL '16 hours' LIMIT 1",[employeeId]);
-  if(stale && req.user.role!=='admin') return res.status(409).json({error:'Your previous shift needs HR or Admin review before a new check-in'});
-=======
   const blocked = await blockPrivilegedManagement(req, employeeId, 'HR');
   if (blocked) return res.status(blocked.status).json(blocked.body);
-
->>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
+  const stale=await one("SELECT id FROM attendance WHERE employee_id=$1 AND check_out IS NULL AND check_in<NOW()-INTERVAL '16 hours' LIMIT 1",[employeeId]);
+  if(stale && req.user.role!=='admin') return res.status(409).json({error:'Your previous shift needs HR or Admin review before a new check-in'});
   // Auto-close any stale unclosed attendance records from prior days (> 16 hours ago)
   await query(
     `UPDATE attendance
