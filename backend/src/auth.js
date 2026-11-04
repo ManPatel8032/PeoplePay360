@@ -76,12 +76,14 @@ export async function attachUser(req, _res, next) {
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.slice(7).trim();
       const payload = verifyAccessToken(token);
-      if (payload?.id) {
+      if (payload?.id && payload.session_id) {
         const user = await one(
           `SELECT id, name, email, role, employee_id, is_active, must_change_password
              FROM users
-            WHERE id = $1 AND is_active = TRUE`,
-          [payload.id]
+            WHERE id = $1 AND is_active = TRUE AND EXISTS (
+              SELECT 1 FROM refresh_tokens t WHERE t.id=$2 AND t.user_id=users.id
+                AND t.revoked_at IS NULL AND t.expires_at > now())`,
+          [payload.id,payload.session_id]
         );
         if (user) {
           req.user = user;

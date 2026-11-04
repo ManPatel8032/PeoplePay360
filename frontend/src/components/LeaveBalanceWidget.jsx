@@ -41,7 +41,7 @@ export default function LeaveBalanceWidget({ employeeId, selectedTypeId, onSelec
   }
   if (error) {
     return (
-      <div className="card" style={{ padding: '12px 16px', background: '#fef2f2', borderColor: '#fecaca' }}>
+      <div className="card" style={{ padding: '12px 16px', background: 'var(--danger-soft)', borderColor: 'var(--danger-border)' }}>
         <span className="meta" style={{ color: 'var(--danger)' }}>Failed to load leave balances</span>
       </div>
     );

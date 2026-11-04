@@ -106,7 +106,7 @@ export default function Dashboard() {
         {data && (
           <>
             <div className="grid grid-4">
-              <Kpi label="Total Net Paid" value={money(data.kpi.total_net)}
+              <Kpi label="Total Net Payroll" value={money(data.kpi.total_net)}
                    sub={`${data.kpi.payslip_count} payslips · ${data.kpi.paid_count} paid`} />
               <Kpi label="Average Salary" value={money(data.kpi.avg_salary)}
                    sub={`Gross ${money(data.kpi.total_gross)}`} />
@@ -130,11 +130,11 @@ export default function Dashboard() {
               <Card title="Salary Cost by Department">
                 <ResponsiveContainer width="100%" height={260}>
                   <BarChart data={data.by_department}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="department" tick={{ fontSize: 11 }} />
                     <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
                     <Tooltip formatter={(v) => money(v)} />
-                    <Bar dataKey="net" fill="#4f46e5" radius={[6, 6, 0, 0]} name="Net paid" />
+                    <Bar dataKey="net" fill="var(--accent)" radius={[6, 6, 0, 0]} name="Net payroll" />
                   </BarChart>
                 </ResponsiveContainer>
               </Card>
@@ -142,11 +142,11 @@ export default function Dashboard() {
               <Card title="Monthly Net Salary Trend">
                 <ResponsiveContainer width="100%" height={260}>
                   <LineChart data={data.trend}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                     <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
                     <Tooltip formatter={(v) => money(v)} />
-                    <Line type="monotone" dataKey="net" stroke="#4f46e5" strokeWidth={2} dot={{ r: 3 }} name="Net paid" />
+                    <Line type="monotone" dataKey="net" stroke="var(--accent)" strokeWidth={2} dot={{ r: 3 }} name="Net payroll" />
                   </LineChart>
                 </ResponsiveContainer>
               </Card>
@@ -198,7 +198,7 @@ export default function Dashboard() {
                   columns={[
                     { key: 'department', label: 'Department' },
                     { key: 'headcount', label: 'Headcount', align: 'right' },
-                    { key: 'net', label: 'Net paid', align: 'right', render: (r) => money(r.net) },
+                    { key: 'net', label: 'Net payroll', align: 'right', render: (r) => money(r.net) },
                   ]}
                   rows={data.by_department}
                   paginated={false}

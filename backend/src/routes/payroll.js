@@ -1,6 +1,7 @@
 /** Salary structures & rules, Payrun wizard, Payslips, PDF, bulk email (A5, A6, B5-B8). */
 import { Router } from 'express';
 import { query, one, tx } from '../db.js';
+import { can } from '../auth.js';
 import { employeeScopeFilter, canSeeEmployee, isAdmin, blockPayrollCreation, ROLE_HIERARCHY } from '../lib/guards.js';
 import { crudRouter, ah } from '../lib/crud.js';
 import { computePayslip, getPayslip, contractForPeriod, periodStats } from '../lib/payroll.js';
@@ -110,7 +111,7 @@ async function payrunIsMutable(req) {
 export const payruns = crudRouter({
   table: 'payruns',
   module: 'payruns',
-  columns: ['name', 'structure_id', 'period_start', 'period_end', 'department_id', 'state'],
+  columns: ['name', 'structure_id', 'period_start', 'period_end', 'department_id'],
   listSql: PAYRUN_SQL,
   itemSql: PAYRUN_SQL,
   idColumn: 'p.id',
@@ -118,7 +119,12 @@ export const payruns = crudRouter({
   searchCol: 'p.name',
   orderBy: 'p.period_start DESC, p.id DESC',
   hooks: {
-    beforeUpdate: payrunIsMutable,
+    beforeCreate: (req) => req.body.state && req.body.state !== 'draft' ? {error:'New payruns must start as drafts'} : null,
+    beforeUpdate: async (req) => {
+      if (req.body.state) return {error:'Use the payroll workflow actions to change state'};
+      if (await one('SELECT id FROM payslips WHERE payrun_id=$1 LIMIT 1',[req.params.id])) return {error:'A populated payrun cannot change its period or configuration. Create a new draft instead.'};
+      return payrunIsMutable(req);
+    },
     beforeDelete: payrunIsMutable,
   },
 });
@@ -216,8 +222,15 @@ payruns.post('/wizard', can('payruns', 'write'), ah(async (req, res) => {
     return res.status(400).json({ error: 'Structure and period are required' });
   if (period_end < period_start)
     return res.status(400).json({ error: 'Period end must be on or after period start' });
-  if (!employee_ids.length)
+  if (!Array.isArray(employee_ids) || !employee_ids.length)
     return res.status(400).json({ error: 'Select at least one employee' });
+
+  if (new Set(employee_ids).size !== employee_ids.length) return res.status(400).json({error:'Select each employee only once'});
+  for (const id of employee_ids) {
+    const emp=await one("SELECT * FROM employees WHERE id=$1 AND status<>'inactive'",[id]);
+    const contract=emp && await contractForPeriod(id,period_start,period_end);
+    if (!contract || (contract.structure_id && contract.structure_id !== Number(structure_id))) return res.status(400).json({error:'Every employee needs an active contract matching the selected structure'});
+  }
 
   // Hierarchy and Self-Payroll Guard
   if (!isAdmin(req)) {
@@ -274,7 +287,7 @@ async function payrunDetail(id) {
   const run = await one(PAYRUN_SQL + ' WHERE p.id = $1', [id]);
   if (!run) return null;
   run.payslips = await query(
-    `SELECT ps.*, e.name AS employee_name, e.employee_number, e.bank_account, d.name AS department_name
+    `SELECT ps.*, COALESCE((SELECT warnings FROM payslip_warning_summary WHERE payslip_id=ps.id),'[]'::jsonb) AS warnings, e.name AS employee_name, e.employee_number, e.bank_account, d.name AS department_name
        FROM payslips ps
        JOIN employees e ON e.id = ps.employee_id
        LEFT JOIN departments d ON d.id = e.department_id
@@ -294,10 +307,11 @@ payruns.get('/:id/detail', can('payruns', 'read'), ah(async (req, res) => {
 }));
 
 /** Compute every payslip in the run (B6). */
-payruns.post('/:id/compute', can('payruns', 'write'), ah(async (req, res) => {
+payruns.post('/:id/compute', can('payruns', 'write'), ah(async (req, res) => tx(async (c) => {
+  await c.query('SELECT id FROM payruns WHERE id=$1 FOR UPDATE',[req.params.id]);
   const run = await one('SELECT * FROM payruns WHERE id = $1', [req.params.id]);
   if (!run) return res.status(404).json({ error: 'Not found' });
-  if (['validated', 'paid'].includes(run.state))
+  if (!['draft', 'computed'].includes(run.state))
     return res.status(400).json({ error: `Cannot compute a ${run.state} payrun` });
 
   if (!isAdmin(req)) {
@@ -312,14 +326,16 @@ payruns.post('/:id/compute', can('payruns', 'write'), ah(async (req, res) => {
     }
   }
 
-  const slips = await query('SELECT id FROM payslips WHERE payrun_id = $1', [run.id]);
+  const slips = await query("SELECT id FROM payslips WHERE payrun_id = $1 AND state<>'cancelled'", [run.id]);
+  if (!slips.length) return res.status(400).json({error:'A payrun needs at least one payslip'});
   for (const s of slips) await computePayslip(s.id);
   await query("UPDATE payruns SET state='computed' WHERE id=$1", [run.id]);
   res.json({ data: await payrunDetail(run.id) });
-}));
+})));
 
 /** Validate — blocked while any payslip still carries an error-level warning (B6). */
-payruns.post('/:id/validate', can('payruns', 'write'), ah(async (req, res) => {
+payruns.post('/:id/validate', can('payruns', 'write'), ah(async (req, res) => tx(async (c) => {
+  await c.query('SELECT id FROM payruns WHERE id=$1 FOR UPDATE',[req.params.id]);
   const run = await payrunDetail(req.params.id);
   if (!run) return res.status(404).json({ error: 'Not found' });
   if (run.state === 'draft') return res.status(400).json({ error: 'Compute the payrun first' });
@@ -337,35 +353,22 @@ payruns.post('/:id/validate', can('payruns', 'write'), ah(async (req, res) => {
     }
   }
 
-  let blocking = run.payslips.flatMap((p) =>
-    (p.warnings || []).filter((w) => w.level === 'error').map((w) => `${p.employee_name}: ${w.message}`)
-  );
-
-  // If there are blocking warnings, recompute those slips to check if external fixes (e.g. bank details) resolved them
-  if (blocking.length) {
-    for (const p of run.payslips) {
-      if ((p.warnings || []).some((w) => w.level === 'error')) {
-        await computePayslip(p.id);
-      }
-    }
-    const refreshed = await payrunDetail(run.id);
-    run.payslips = refreshed.payslips;
-    blocking = run.payslips.flatMap((p) =>
-      (p.warnings || []).filter((w) => w.level === 'error').map((w) => `${p.employee_name}: ${w.message}`)
-    );
-  }
-
-  if (blocking.length && !(req.body.force && req.user?.role === 'admin'))
-    return res.status(400).json({ error: 'Resolve blocking warnings before validating', blockers: blocking });
+  if (run.state !== 'computed' || !run.payslips.length) return res.status(400).json({error:'Compute a nonempty payrun first'});
+  // Recheck every input at validation, including newly removed bank details.
+  for (const p of run.payslips) await computePayslip(p.id);
+  const refreshed=await payrunDetail(run.id);
+  const blocking=refreshed.payslips.flatMap(p=>(p.warnings||[]).filter(w=>w.level==='error').map(w=>`${p.employee_name}: ${w.message}`));
+  if (blocking.length) return res.status(400).json({error:'Resolve blocking warnings before validating',blockers:blocking});
 
   await tx(async (c) => {
     await c.query("UPDATE payslips SET state='validated' WHERE payrun_id=$1 AND state<>'cancelled'", [run.id]);
     await c.query("UPDATE payruns SET state='validated' WHERE id=$1", [run.id]);
   });
   res.json({ data: await payrunDetail(run.id) });
-}));
+})));
 
-payruns.post('/:id/mark-paid', can('payruns', 'write'), ah(async (req, res) => {
+payruns.post('/:id/mark-paid', can('payruns', 'write'), ah(async (req, res) => tx(async (c) => {
+  await c.query('SELECT id FROM payruns WHERE id=$1 FOR UPDATE',[req.params.id]);
   const run = await one('SELECT * FROM payruns WHERE id = $1', [req.params.id]);
   if (!run) return res.status(404).json({ error: 'Not found' });
   if (run.state !== 'validated') return res.status(400).json({ error: 'Validate the payrun first' });
@@ -387,7 +390,7 @@ payruns.post('/:id/mark-paid', can('payruns', 'write'), ah(async (req, res) => {
     await c.query("UPDATE payruns SET state='paid' WHERE id=$1", [run.id]);
   });
   res.json({ data: await payrunDetail(run.id) });
-}));
+})));
 
 /** Bulk payslip email (B8). */
 payruns.post('/:id/send-payslips', can('payruns', 'write'), ah(async (req, res) => {
@@ -430,7 +433,7 @@ payslips.get('/', can('payslips', 'read'), ah(async (req, res) => {
     if (req.query[q]) { params.push(req.query[q]); where.push(`${col} = $${params.length}`); }
   }
   const data = await query(
-    `SELECT ps.*, e.name AS employee_name, e.employee_number, d.name AS department_name,
+    `SELECT ps.*, COALESCE((SELECT warnings FROM payslip_warning_summary WHERE payslip_id=ps.id),'[]'::jsonb) AS warnings, e.name AS employee_name, e.employee_number, d.name AS department_name,
             r.name AS payrun_name, s.name AS structure_name
        FROM payslips ps
        JOIN employees e ON e.id = ps.employee_id
@@ -479,6 +482,7 @@ payslips.get('/:id/pdf', can('payslips', 'read'), ah(async (req, res) => {
 payslips.post('/:id/send', can('payslips', 'write'), ah(async (req, res) => {
   const slip = await getPayslip(req.params.id);
   if (!slip) return res.status(404).json({ error: 'Not found' });
+  if (!['validated','paid'].includes(slip.state)) return res.status(400).json({error:'Validate the payslip before sending it'});
   if (!slip.work_email) return res.status(400).json({ error: 'Employee has no work email' });
   const info = await sendPayslipMail(slip, await renderPayslipPdf(slip));
   await query('UPDATE payslips SET sent_at = now() WHERE id = $1', [slip.id]);

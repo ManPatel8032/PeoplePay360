@@ -5,21 +5,25 @@
  *   npm run seed           add seed data (drops nothing)
  *   npm run reset          drop everything, recreate, reseed
  */
-import 'dotenv/config';
+import './config.js';
 import bcrypt from 'bcryptjs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import { pool, query, one, tx, migrate, waitForDb } from './db.js';
 import { computePayslip } from './lib/payroll.js';
-import { monthBounds } from './lib/dates.js';
+import { monthBounds, businessDate } from './lib/dates.js';
 
 const RESET = process.argv.includes('--reset');
 
-const pick = (arr, i) => arr[i % arr.length];
-const rnd = (a, b) => a + Math.random() * (b - a);
+let randomState=360;
+const random=()=>{randomState=(Math.imul(1664525,randomState)+1013904223)>>>0;return randomState/4294967296;};
+const rnd = (a,b)=>a+random()*(b-a);
 const rndInt = (a, b) => Math.floor(rnd(a, b + 1));
 
-async function main() {
+export async function seedDemo() {
   await waitForDb();
 
+  if (RESET && process.env.NODE_ENV==='production') throw new Error('Reset is disabled in production. Use a new database for demo data.');
   if (RESET) {
     console.log('dropping schema...');
     await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
@@ -29,10 +33,12 @@ async function main() {
   const existing = await one('SELECT COUNT(*)::int n FROM employees');
   if (existing.n > 0 && !RESET) {
     console.log(`Database already has ${existing.n} employees. Use "npm run reset" to start clean.`);
-    await pool.end();
     return;
   }
 
+  await tx(async () => {
+  await query('SELECT pg_advisory_xact_lock(360,4)');
+  if((await one('SELECT count(*)::int n FROM employees')).n>0) return;
   console.log('seeding...');
 
   // ---------- departments & positions ----------
@@ -53,8 +59,10 @@ async function main() {
     ['Operations Associate', 'Operations'],
   ];
   const pos = {};
-  for (const [n, d] of posDefs)
-    pos[n] = (await one('INSERT INTO job_positions (name, department_id) VALUES ($1,$2) RETURNING id', [n, depts[d]])).id;
+  for (const [n,d] of posDefs) {
+    pos[n]=(await one('INSERT INTO job_positions(name) VALUES ($1) RETURNING id',[n])).id;
+    await query('INSERT INTO job_position_departments VALUES ($1,$2)',[pos[n],depts[d]]);
+  }
 
   // ---------- working schedules (A3) ----------
   const std = (await one("INSERT INTO working_schedules (name,type) VALUES ('Standard 40 Hours/Week','full_time') RETURNING id")).id;
@@ -107,10 +115,10 @@ async function main() {
 
   // ---------- time off types (A4) ----------
   const typeDefs = [
-    ['Paid Time Off', 'PTO', 'day', true, true, true, '#4f46e5'],
-    ['Sick Leave', 'SICK', 'day', true, true, true, '#0ea5e9'],
-    ['Unpaid Leave', 'UNPAID', 'day', false, true, false, '#dc2626'],
-    ['Compensatory Off', 'COMP', 'day', true, true, true, '#059669'],
+    ['Paid Time Off', 'PTO', 'day', true, true, true, '#0454d9'],
+    ['Sick Leave', 'SICK', 'day', true, true, true, '#2478b8'],
+    ['Unpaid Leave', 'UNPAID', 'day', false, true, false, '#a86d53'],
+    ['Compensatory Off', 'COMP', 'day', true, true, true, '#80ccf3'],
   ];
   const types = {};
   for (const t of typeDefs)
@@ -167,20 +175,22 @@ async function main() {
     { name: 'Pooja Naik',     dept: 'Operations', position: 'Operations Associate', type: 'full_time', wage: 64000,  sched: std,  bank: 'ICIC0002-5567788', manager: 'Nisha Verma' },
   ];
 
-  const today = new Date();
+  const asOf = process.env.SEED_DATE ? new Date(process.env.SEED_DATE+'T23:59:59+05:30') : new Date();
+  if(Number.isNaN(asOf.getTime())) throw new Error('Invalid SEED_DATE');
+  const today=new Date(businessDate(asOf)+'T12:00:00Z');
   const joinBase = new Date(Date.UTC(today.getUTCFullYear() - 2, 0, 1));
   const empIds = [];
 
   for (let i = 0; i < people.length; i++) {
     const p = people[i];
-    const email = p.name.toLowerCase().replace(/[^a-z]+/g, '.') + '@peoplepay360.com';
+    const email = p.name.toLowerCase().replace(/[^a-z]+/g, '.') + '@peoplepay360.example';
     const join = new Date(joinBase.getTime() + i * 26 * 86400000).toISOString().slice(0, 10);
     const row = await one(
       `INSERT INTO employees (name, work_email, phone, department_id, job_position_id, schedule_id,
                               employee_type, status, bank_account, join_date)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-      [p.name, email, `+91 9${rndInt(100000000, 999999999)}`, depts[p.dept], pos[p.position], p.sched,
-       p.type, p.name === 'Devansh Gupta' ? 'on_leave' : 'active', p.bank, join]
+      [p.name, email, `+91${9000000000+i}`, depts[p.dept], pos[p.position], p.sched,
+       p.type, 'active', `DEMO-${String(i+1).padStart(10,'0')}`, join]
     );
     empIds.push(row.id);
   }
@@ -208,7 +218,11 @@ async function main() {
 
   // ---------- users / roles ----------
   const SEED_PASSWORD = process.env.SEED_PASSWORD || 'Password123!';
+  if(process.env.NODE_ENV==='production' && (!process.env.SEED_PASSWORD || SEED_PASSWORD.length<12)) throw new Error('Set a strong SEED_PASSWORD before seeding production');
   const passwordHash = bcrypt.hashSync(SEED_PASSWORD, 10);
+  const adminPassword=process.env.ADMIN_PASSWORD||SEED_PASSWORD;
+  if(process.env.NODE_ENV==='production' && (!process.env.ADMIN_PASSWORD || adminPassword===SEED_PASSWORD || adminPassword.length<12)) throw new Error('Set a separate strong ADMIN_PASSWORD for production');
+  const adminHash=bcrypt.hashSync(adminPassword,10);
 
   /*
    * Logins are deliberately NOT one-per-employee.
@@ -225,21 +239,21 @@ async function main() {
    * being a manager is a position in the org chart, not a permission level.
    */
   const userDefs = [
-    ['Ops Admin',        'admin@peoplepay360.com',            'admin',           null],
-    ['Rohini Deshpande', 'rohini.deshpande@peoplepay360.com', 'admin',           byName['Rohini Deshpande']],
-    ['Meera Joshi',      'meera.joshi@peoplepay360.com',      'hr_manager',      byName['Meera Joshi']],
-    ['Arjun Patel',      'arjun.patel@peoplepay360.com',      'payroll_manager', byName['Arjun Patel']],
-    ['Ishita Banerjee',  'ishita.banerjee@peoplepay360.com',  'payroll_user',    byName['Ishita Banerjee']],
+    ['Ops Admin',        'admin@peoplepay360.example',            'admin',           null],
+    ['Rohini Deshpande', 'rohini.deshpande@peoplepay360.example', 'admin',           byName['Rohini Deshpande']],
+    ['Meera Joshi',      'meera.joshi@peoplepay360.example',      'hr_manager',      byName['Meera Joshi']],
+    ['Arjun Patel',      'arjun.patel@peoplepay360.example',      'payroll_manager', byName['Arjun Patel']],
+    ['Ishita Banerjee',  'ishita.banerjee@peoplepay360.example',  'payroll_user',    byName['Ishita Banerjee']],
     // Every manager gets a login so subtree visibility can be demonstrated at
     // each level: department head, team lead, then an individual contributor.
-    ['Aarav Sharma',     'aarav.sharma@peoplepay360.com',     'employee',        byName['Aarav Sharma']],
-    ['Priya Nair',       'priya.nair@peoplepay360.com',       'employee',        byName['Priya Nair']],
-    ['Sneha Kulkarni',   'sneha.kulkarni@peoplepay360.com',   'employee',        byName['Sneha Kulkarni']],
-    ['Vikram Rao',       'vikram.rao@peoplepay360.com',       'employee',        byName['Vikram Rao']],
-    ['Ananya Iyer',      'ananya.iyer@peoplepay360.com',      'employee',        byName['Ananya Iyer']],
-    ['Karan Bhatia',     'karan.bhatia@peoplepay360.com',     'employee',        byName['Karan Bhatia']],
-    ['Nisha Verma',      'nisha.verma@peoplepay360.com',      'employee',        byName['Nisha Verma']],
-    ['Rohan Mehta',      'rohan.mehta@peoplepay360.com',      'employee',        byName['Rohan Mehta']],
+    ['Aarav Sharma',     'aarav.sharma@peoplepay360.example',     'employee',        byName['Aarav Sharma']],
+    ['Priya Nair',       'priya.nair@peoplepay360.example',       'employee',        byName['Priya Nair']],
+    ['Sneha Kulkarni',   'sneha.kulkarni@peoplepay360.example',   'employee',        byName['Sneha Kulkarni']],
+    ['Vikram Rao',       'vikram.rao@peoplepay360.example',       'employee',        byName['Vikram Rao']],
+    ['Ananya Iyer',      'ananya.iyer@peoplepay360.example',      'employee',        byName['Ananya Iyer']],
+    ['Karan Bhatia',     'karan.bhatia@peoplepay360.example',     'employee',        byName['Karan Bhatia']],
+    ['Nisha Verma',      'nisha.verma@peoplepay360.example',      'employee',        byName['Nisha Verma']],
+    ['Rohan Mehta',      'rohan.mehta@peoplepay360.example',      'employee',        byName['Rohan Mehta']],
   ];
   for (const [name, defaultEmail, role, empId] of userDefs) {
     let email = defaultEmail;
@@ -251,13 +265,12 @@ async function main() {
     }
     await query(
       `INSERT INTO users (name, email, password_hash, role, employee_id, is_active, must_change_password)
-       VALUES ($1, $2, $3, $4, $5, TRUE, TRUE)`,
-      [name, email, passwordHash, role, empId]
+       VALUES ($1, $2, $3, $4, $5, TRUE, $6)`,
+      [name, email, role==='admin'?adminHash:passwordHash, role, empId, process.env.DEMO_READ_ONLY!=='true' || role==='admin']
     );
   }
 
   // ---------- contracts (A2) — history + a renewal so period selection matters ----------
-  const twoYearsAgo = new Date(Date.UTC(today.getUTCFullYear() - 1, today.getUTCMonth() - 11, 1)).toISOString().slice(0, 10);
   const renewalDate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 3, 1)).toISOString().slice(0, 10);
   const dayBefore = new Date(new Date(renewalDate + 'T00:00:00Z').getTime() - 86400000).toISOString().slice(0, 10);
 
@@ -271,7 +284,7 @@ async function main() {
         `INSERT INTO contracts (employee_id,name,start_date,end_date,department_id,job_position_id,
                                 schedule_id,wage,structure_id,state)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'expired')`,
-        [empIds[i], `${name} — Initial Contract`, twoYearsAgo, dayBefore, depts[dept], pos[position], sched, Math.round(wage * 0.85), structure]
+        [empIds[i], `${name} — Initial Contract`, (await one('SELECT join_date FROM employees WHERE id=$1',[empIds[i]])).join_date, dayBefore, depts[dept], pos[position], sched, Math.round(wage * 0.85), structure]
       );
       await query(
         `INSERT INTO contracts (employee_id,name,start_date,end_date,department_id,job_position_id,
@@ -287,7 +300,7 @@ async function main() {
         `INSERT INTO contracts (employee_id,name,start_date,end_date,department_id,job_position_id,
                                 schedule_id,wage,structure_id,state)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'running')`,
-        [empIds[i], `${name} — Employment Contract`, twoYearsAgo, endDate, depts[dept], pos[position], sched, wage, structure]
+        [empIds[i], `${name} — Employment Contract`, (await one('SELECT join_date FROM employees WHERE id=$1',[empIds[i]])).join_date, endDate, depts[dept], pos[position], sched, wage, structure]
       );
     }
   }
@@ -344,20 +357,21 @@ async function main() {
         for (let i = 0; i < empIds.length; i++) {
           const shift = rosters[people[i].sched]?.get(dow);
           if (!shift) continue;                                  // not a working day for them
-          if (Math.random() < 0.06) continue;                    // absent / on leave
-          const late = Math.random() < 0.18;
+          if (random() < 0.06) continue;                    // absent / on leave
+          const late = random() < 0.18;
           const startHour = Math.floor(shift.startHour);
           const inM = late ? rndInt(31, 55) : rndInt(0, 25);
-          const overtime = Math.random() < 0.12;
+          const overtime = random() < 0.12;
           const dur = overtime
             ? shift.hours + rnd(1.5, 3)
             : Math.max(1, shift.hours + rnd(-0.5, 0.5));
-          const checkIn = `${day}T${String(startHour).padStart(2, '0')}:${String(inM).padStart(2, '0')}:00Z`;
-          const noCheckout = Math.random() < 0.03;
+          const checkIn = `${day}T${String(startHour).padStart(2, '0')}:${String(inM).padStart(2, '0')}:00+05:30`;
+          const noCheckout = false;
           const checkOut = noCheckout ? null : new Date(new Date(checkIn).getTime() + dur * 3600000).toISOString();
+          if(new Date(checkIn)>asOf || (checkOut && new Date(checkOut)>asOf)) continue;
           attRows.push([empIds[i], checkIn, checkOut,
             noCheckout ? 'present' : overtime ? 'overtime' : late ? 'late' : 'present',
-            Math.random() < 0.05]);
+            random() < 0.05]);
         }
       }
       cur.setUTCDate(cur.getUTCDate() + 1);
@@ -370,25 +384,33 @@ async function main() {
   console.log(`  ${attRows.length} attendance records`);
 
   // ---------- time off requests ----------
-  const leaveRows = [];
-  for (let m = 5; m >= 0; m--) {
-    const base = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - m, rndInt(5, 20)));
-    for (let k = 0; k < 3; k++) {
-      const emp = pick(empIds, rndInt(0, empIds.length - 1));
-      const from = new Date(base.getTime() + k * 3 * 86400000);
-      const len = rndInt(1, 3);
-      const to = new Date(from.getTime() + (len - 1) * 86400000);
-      const typeCode = pick(['PTO', 'PTO', 'SICK', 'UNPAID'], rndInt(0, 3));
-      leaveRows.push([emp, types[typeCode], from.toISOString().slice(0, 10), to.toISOString().slice(0, 10),
-        len, m === 0 ? 'to_approve' : 'approved', `${typeCode} request`]);
+  const leaveRows=[];
+  for (let m=5;m>=0;m--) {
+    const month=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()-m,1));
+    const {start,end}=monthBounds(month.getUTCFullYear(),month.getUTCMonth()+1);
+    for(let k=0;k<3;k++) {
+      const index=(m*3+k)%empIds.length;
+      const dates=await query(`SELECT (check_in AT TIME ZONE 'Asia/Kolkata')::date AS day
+        FROM attendance WHERE employee_id=$1 AND (check_in AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3 ORDER BY check_in`,[empIds[index],start,end]);
+      const date=dates[k]?.day;
+      if(!date) continue;
+      const typeCode=['PTO','SICK','UNPAID'][k];
+      const state=m===0?'to_approve':'approved';
+      // Make the allocation year match historical leave even around New Year.
+      const year=date.slice(0,4);
+      if(year!==String(today.getUTCFullYear()) && typeCode!=='UNPAID') {
+        await query(`INSERT INTO allocations(employee_id,type_id,amount,state,valid_from,valid_to,note)
+          SELECT $1,$2,18,'approved',$3::date,$4::date,'Prior-year demo grant'
+          WHERE NOT EXISTS(SELECT 1 FROM allocations WHERE employee_id=$1 AND type_id=$2 AND valid_from=$3::date)`,[empIds[index],types[typeCode],year+'-01-01',year+'-12-31']);
+      }
+      const approver=(await one("SELECT id FROM users WHERE email='admin@peoplepay360.example'")).id;
+      await query(`INSERT INTO time_off_requests(employee_id,type_id,date_from,date_to,duration,state,reason,approver_id)
+        VALUES ($1,$2,$3,$3,1,$4,$5,$6)`,[empIds[index],types[typeCode],date,state,`${typeCode} — synthetic demo leave`,state==='approved'?approver:null]);
+      if(state==='approved') await query("DELETE FROM attendance WHERE employee_id=$1 AND (check_in AT TIME ZONE 'Asia/Kolkata')::date=$2",[empIds[index],date]);
+      leaveRows.push(date);
     }
   }
-  for (const r of leaveRows)
-    await query(
-      `INSERT INTO time_off_requests (employee_id,type_id,date_from,date_to,duration,state,reason)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`, r
-    );
-  console.log(`  ${leaveRows.length} time off requests`);
+  console.log(`  ${leaveRows.length} consistent time off requests`);
 
   // ---------- payroll history: 5 closed months + 1 open draft ----------
   console.log('seeding payroll history...');
@@ -413,6 +435,9 @@ async function main() {
     }
     const slips = await query('SELECT id FROM payslips WHERE payrun_id = $1', [run.id]);
     for (const s of slips) await computePayslip(s.id);
+    await query("UPDATE payslips SET state='validated' WHERE payrun_id=$1", [run.id]);
+    await query("UPDATE payruns SET state='computed' WHERE id=$1", [run.id]);
+    await query("UPDATE payruns SET state='validated' WHERE id=$1", [run.id]);
     await query("UPDATE payslips SET state='paid' WHERE payrun_id=$1", [run.id]);
     await query("UPDATE payruns SET state='paid' WHERE id=$1", [run.id]);
 
@@ -432,6 +457,9 @@ async function main() {
     }
     const cSlips = await query('SELECT id FROM payslips WHERE payrun_id = $1', [cRun.id]);
     for (const s of cSlips) await computePayslip(s.id);
+    await query("UPDATE payslips SET state='validated' WHERE payrun_id=$1", [cRun.id]);
+    await query("UPDATE payruns SET state='computed' WHERE id=$1", [cRun.id]);
+    await query("UPDATE payruns SET state='validated' WHERE id=$1", [cRun.id]);
     await query("UPDATE payslips SET state='paid' WHERE payrun_id=$1", [cRun.id]);
     await query("UPDATE payruns SET state='paid' WHERE id=$1", [cRun.id]);
 
@@ -476,11 +504,9 @@ async function main() {
            (SELECT COUNT(*)::int FROM payslips)   AS payslips`);
   console.log('\nSeed complete:', counts);
   console.log(`Draft payrun ready to demo: "${curLabel}" (id ${draftRun.id})`);
-  await pool.end();
+  });
 }
 
-main().catch(async (err) => {
-  console.error(err);
-  await pool.end();
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+  seedDemo().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>pool.end());
+}

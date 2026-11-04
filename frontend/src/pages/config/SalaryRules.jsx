@@ -131,7 +131,7 @@ export default function SalaryRules({ structureId, structureName, onBack }) {
           <code
             style={{
               fontSize: 12,
-              background: 'var(--surface-sunken, #f1f5f9)',
+              background: 'var(--surface-sunken)',
               padding: '2px 6px',
               borderRadius: 4,
               fontFamily: 'monospace',

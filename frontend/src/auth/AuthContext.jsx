@@ -7,7 +7,7 @@
  * resurrect a session the server has already revoked.
  */
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
-import { api, setAccessToken, setUnauthorizedHandler } from '../api.js';
+import { api, refreshAccessToken, setAccessToken, setUnauthorizedHandler } from '../api.js';
 
 const AuthContext = createContext(null);
 
@@ -20,6 +20,7 @@ export const useAuth = () => {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [permissions, setPermissions] = useState({});
+  const [demo,setDemo]=useState(false);
   const [booting, setBooting] = useState(true);
 
   const clear = useCallback(() => {
@@ -35,6 +36,7 @@ export function AuthProvider({ children }) {
     const me = await api.get('/auth/me');
     setUser(me.user);
     setPermissions(me.permissions || {});
+    setDemo(!!me.demo);
     return me.user;
   }, []);
 
@@ -43,10 +45,7 @@ export function AuthProvider({ children }) {
     let alive = true;
     (async () => {
       try {
-        const res = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' });
-        if (!res.ok) throw new Error('no session');
-        const { accessToken } = await res.json();
-        setAccessToken(accessToken);
+        await refreshAccessToken();
         if (alive) await loadMe();
       } catch {
         if (alive) clear();
@@ -95,8 +94,8 @@ export function AuthProvider({ children }) {
   }, [can]);
 
   const value = useMemo(
-    () => ({ user, permissions, booting, login, logout, changePassword, canRead, can }),
-    [user, permissions, booting, login, logout, changePassword, canRead, can]
+    () => ({ user, permissions, demo, booting, login, logout, changePassword, canRead, can }),
+    [user, permissions, demo, booting, login, logout, changePassword, canRead, can]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

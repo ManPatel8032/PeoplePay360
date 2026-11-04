@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: pp360
       POSTGRES_DB: peoplepay360
     ports:
-      - "5433:5432"          # 5433 on the host so it never clashes with a local Postgres
+      - "127.0.0.1:5433:5432"          # 5433 on the host so it never clashes with a local Postgres
     volumes:
       - pp360_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,7 +22,7 @@ services:
     container_name: pp360-adminer
     restart: unless-stopped
     ports:
-      - "8085:8080"
+      - "127.0.0.1:8085:8080"
     environment:
       ADMINER_DEFAULT_SERVER: db
     depends_on:

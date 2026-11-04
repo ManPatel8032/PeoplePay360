@@ -26,11 +26,11 @@ router.get('/', can('dashboard', 'read'), ah(async (req, res) => {
        COALESCE(SUM(ps.net),0)                       AS total_net,
        COALESCE(SUM(ps.gross),0)                     AS total_gross,
        COUNT(ps.id)::int                             AS payslip_count,
-       COALESCE(AVG(NULLIF(ps.net,0)),0)             AS avg_salary,
+       COALESCE(AVG(ps.net) FILTER (WHERE ps.state IN ('computed','validated','paid')),0)             AS avg_salary,
        COUNT(*) FILTER (WHERE ps.state='paid')::int  AS paid_count,
        COUNT(*) FILTER (WHERE ps.state='draft')::int AS draft_count
      FROM payslips ps JOIN employees e ON e.id = ps.employee_id
-     WHERE ps.period_start >= $1 AND ps.period_end <= $2 AND ${empFilter}`, p
+     WHERE ps.state<>'cancelled' AND ps.period_start >= $1 AND ps.period_end <= $2 AND ${empFilter}`, p
   );
 
   const headcount = await one(
@@ -50,7 +50,7 @@ router.get('/', can('dashboard', 'read'), ah(async (req, res) => {
        FROM employees e
        LEFT JOIN departments d ON d.id = e.department_id
        LEFT JOIN payslips ps ON ps.employee_id = e.id
-            AND ps.period_start >= $1 AND ps.period_end <= $2
+            AND ps.period_start >= $1 AND ps.period_end <= $2 AND ps.state<>'cancelled'
       WHERE ${empFilter}
       GROUP BY d.name ORDER BY net DESC`, p
   );
@@ -60,7 +60,7 @@ router.get('/', can('dashboard', 'read'), ah(async (req, res) => {
     `SELECT to_char(date_trunc('month', ps.period_start), 'YYYY-MM') AS month,
             COALESCE(SUM(ps.net),0) AS net, COUNT(*)::int AS payslips
        FROM payslips ps JOIN employees e ON e.id = ps.employee_id
-      WHERE ps.period_start >= $1 AND ps.period_end <= $2 AND ${empFilter}
+      WHERE ps.state<>'cancelled' AND ps.period_start >= $1 AND ps.period_end <= $2 AND ${empFilter}
       GROUP BY 1 ORDER BY 1`, p
   );
 

@@ -135,7 +135,7 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }) {
 
   const filteredPositions = positions.filter((p) => {
     if (!form.department_id) return true;
-    return String(p.department_id) === String(form.department_id);
+    return p.department_ids?.includes(Number(form.department_id));
   });
 
   const availableManagers = allEmployees.filter((e) => {

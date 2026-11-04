@@ -330,7 +330,7 @@ export default function SchedulesPage() {
                         style={{
                           padding: '10px 14px',
                           borderColor: errorMsg ? 'var(--danger)' : 'var(--border)',
-                          background: errorMsg ? '#fef2f2' : 'var(--surface)',
+                          background: errorMsg ? 'var(--danger-soft)' : 'var(--surface)',
                         }}
                       >
                         <div style={{ display: 'grid', gridTemplateColumns: canWrite ? '150px 110px 110px 110px 80px 36px' : '150px 110px 110px 110px 80px', gap: 8, alignItems: 'center' }}>

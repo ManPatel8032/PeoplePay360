@@ -24,7 +24,7 @@ const NO_RETRY = ['/auth/login', '/auth/refresh', '/auth/logout'];
 let refreshInFlight = null;
 
 /** Refresh once even if several requests 401 at the same moment. */
-function refreshAccessToken() {
+export function refreshAccessToken() {
   if (!refreshInFlight) {
     refreshInFlight = fetch('/api/auth/refresh', {
       method: 'POST',

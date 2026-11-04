@@ -1,23 +1,24 @@
 import { BrowserRouter, Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext.jsx';
 import { RequireAuth, RequireRole, RedirectIfAuthed } from './auth/guards.jsx';
 
-import LoginPage from './pages/auth/LoginPage.jsx';
-import ChangePasswordPage from './pages/auth/ChangePasswordPage.jsx';
+const LoginPage = lazy(() => import('./pages/auth/LoginPage.jsx'));
+const ChangePasswordPage = lazy(() => import('./pages/auth/ChangePasswordPage.jsx'));
 
-import Dashboard from './pages/Dashboard.jsx';
-import Placeholder from './pages/Placeholder.jsx';
-import EmployeesPage from './pages/employees/EmployeesPage.jsx';
-import UsersPage from './pages/users/UsersPage.jsx';
-import PayrollIndex from './pages/payroll/PayrollIndex.jsx';
-import ConfigIndex from './pages/config/ConfigIndex.jsx';
-import ContractsPage from './pages/contracts/ContractsPage.jsx';
-import AttendancePage from './pages/attendance/AttendancePage.jsx';
-import SchedulesPage from './pages/schedules/SchedulesPage.jsx';
-import TimeOffPage from './pages/timeoff/TimeOffPage.jsx';
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const EmployeesPage = lazy(() => import('./pages/employees/EmployeesPage.jsx'));
+const UsersPage = lazy(() => import('./pages/users/UsersPage.jsx'));
+const PayrollIndex = lazy(() => import('./pages/payroll/PayrollIndex.jsx'));
+const ConfigIndex = lazy(() => import('./pages/config/ConfigIndex.jsx'));
+const ContractsPage = lazy(() => import('./pages/contracts/ContractsPage.jsx'));
+const AttendancePage = lazy(() => import('./pages/attendance/AttendancePage.jsx'));
+const SchedulesPage = lazy(() => import('./pages/schedules/SchedulesPage.jsx'));
+const TimeOffPage = lazy(() => import('./pages/timeoff/TimeOffPage.jsx'));
 
 /** `module` maps each destination to the permission matrix key that gates it. */
+const PayslipList = lazy(() => import('./pages/payroll/PayslipList.jsx'));
+
 const LINKS = [
   { to: '/dashboard',  label: 'Dashboard',     module: 'dashboard' },
   { to: '/employees',  label: 'Employees',     module: 'employees' },
@@ -25,6 +26,7 @@ const LINKS = [
   { to: '/attendance', label: 'Attendance',    module: 'attendance' },
   { to: '/time-off',   label: 'Time Off',      module: 'timeoff' },
   { to: '/schedules',  label: 'Schedules',     module: 'schedules' },
+  { to: '/payslips', label: 'Payslips', module: 'payslips' },
   { to: '/payroll',    label: 'Payroll',       module: 'payruns' },
   { to: '/config',     label: 'Configuration', module: 'structures' },
   { to: '/users',      label: 'Users',         module: 'users' },
@@ -86,7 +88,7 @@ function AccountMenu() {
 
 /** The chrome only renders for a signed-in user; logged-out screens are bare. */
 function Shell({ children }) {
-  const { user, canRead } = useAuth();
+  const { user, canRead, demo } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   if (!user) return <>{children}</>;
 
@@ -97,6 +99,7 @@ function Shell({ children }) {
       <nav className="nav">
         <div className="nav-inner">
           <div className="brand">PeoplePay<span>360</span></div>
+          {demo && <span className="badge badge-info">Demo</span>}
           <div className="nav-links">
             {visible.map((l) => (
               <NavLink key={l.to} to={l.to} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
@@ -163,7 +166,7 @@ function AppRoutes() {
         {/* Section 3 — Payroll, Payslips & Reporting */}
         <Route path="/payroll/*" element={<Guarded module="payruns"><PayrollIndex /></Guarded>} />
         <Route path="/payruns/*" element={<Navigate to="/payroll?tab=payruns" replace />} />
-        <Route path="/payslips/*" element={<Navigate to="/payroll?tab=payslips" replace />} />
+        <Route path="/payslips/*" element={<Guarded module="payslips"><PayslipList /></Guarded>} />
         <Route path="/config/*"  element={<Guarded module="structures"><ConfigIndex /></Guarded>} />
 
         <Route path="*" element={<div className="state"><h3>Page not found</h3></div>} />
@@ -176,7 +179,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AppRoutes />
+        <Suspense fallback={<div className="state">Loading PeoplePay360…</div>}><AppRoutes /></Suspense>
       </AuthProvider>
     </BrowserRouter>
   );

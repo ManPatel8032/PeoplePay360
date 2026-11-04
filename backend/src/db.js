@@ -1,10 +1,13 @@
+import './config.js';
 import pg from 'pg';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const { Pool, types } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const connections = new AsyncLocalStorage();
 
 // Keep everything as plain JS strings/numbers so date maths stays string-comparable
 // and money never arrives as a string.
@@ -18,19 +21,26 @@ export const pool = new Pool({
   connectionString:
     process.env.DATABASE_URL || 'postgres://pp360:pp360@localhost:5433/peoplepay360',
   max: 10,
+  connectionTimeoutMillis: 5000,
+  idleTimeoutMillis: 30000,
+  options: '-c timezone=Asia/Kolkata',
+  ...(process.env.DATABASE_SSL === 'true' ? { ssl: { rejectUnauthorized: true } } : {}),
 });
+pool.on('error', (err) => console.error('Idle database connection failed:', err.message));
 
 /** Run a query. Returns rows. */
-export const query = async (text, params = []) => (await pool.query(text, params)).rows;
+export const query = async (text, params = []) => (await (connections.getStore() || pool).query(text, params)).rows;
 /** Run a query expecting at most one row. */
-export const one = async (text, params = []) => (await pool.query(text, params)).rows[0] ?? null;
+export const one = async (text, params = []) => (await query(text, params))[0] ?? null;
 
 /** Run fn inside a transaction, passing it a dedicated client. */
 export async function tx(fn) {
+  const existing = connections.getStore();
+  if (existing) return fn(existing);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const out = await fn(client);
+    const out = await connections.run(client, () => fn(client));
     await client.query('COMMIT');
     return out;
   } catch (err) {
@@ -41,9 +51,21 @@ export async function tx(fn) {
   }
 }
 
-/** Apply schema.sql. Idempotent — called on every server boot and by the seeder. */
+/** Versioned, atomic migrations, serialized across application instances. */
 export async function migrate() {
-  await pool.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+  await tx(async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(360, 1)");
+    await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())');
+    const { rows: [base] } = await client.query("SELECT to_regclass('public.employees') AS name");
+    if (!base.name) await client.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+    const dir = path.join(__dirname, 'migrations');
+    for (const version of fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
+      const { rowCount } = await client.query('SELECT 1 FROM schema_migrations WHERE version=$1', [version]);
+      if (rowCount) continue;
+      await client.query(fs.readFileSync(path.join(dir, version), 'utf8'));
+      await client.query('INSERT INTO schema_migrations(version) VALUES ($1)', [version]);
+    }
+  });
 }
 
 export async function waitForDb(retries = 30) {

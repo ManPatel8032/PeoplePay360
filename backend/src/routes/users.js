@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { query, one } from '../db.js';
+import { query, one, tx } from '../db.js';
 import { can, ROLES } from '../auth.js';
 import { ah } from '../lib/crud.js';
 
@@ -25,7 +25,7 @@ const createSchema = z.object({
   email: z.string({ required_error: 'Email is required' }).trim().email('Enter a valid email address'),
   role: z.enum(ROLES, { errorMap: () => ({ message: `Role must be one of: ${ROLES.join(', ')}` }) }),
   employee_id: z.union([z.number().int().positive(), z.null()]).optional(),
-  password: z.string({ required_error: 'Password is required' }).min(10, 'Password must be at least 10 characters'),
+  password: z.string({ required_error: 'Password is required' }).min(10, 'Password must be at least 10 characters').refine(v=>Buffer.byteLength(v,'utf8')<=72,'Password must be at most 72 bytes'),
   must_change_password: z.boolean().optional(),
 });
 
@@ -37,11 +37,11 @@ const updateSchema = z.object({
 }).refine((d) => Object.keys(d).length > 0, { message: 'No fields provided' });
 
 const passwordSchema = z.object({
-  newPassword: z.string({ required_error: 'New password is required' }).min(10, 'Password must be at least 10 characters'),
+  newPassword: z.string({ required_error: 'New password is required' }).min(10, 'Password must be at least 10 characters').refine(v=>Buffer.byteLength(v,'utf8')<=72,'Password must be at most 72 bytes'),
 });
 
 const bad = (res, parsed) =>
-  res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid input' });
+  res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid input' });
 
 /** Refuse the change that would leave nobody able to administer the system. */
 async function wouldOrphanAdmins(userId, { role, is_active }) {
@@ -152,7 +152,9 @@ usersRouter.post('/', can('users', 'write'), ah(async (req, res) => {
 }));
 
 // ---------- update (role assignment, activation, employee link) ----------
-usersRouter.patch('/:id', can('users', 'write'), ah(async (req, res) => {
+usersRouter.patch('/:id', can('users', 'write'), ah(async (req, res) => tx(async (c) => {
+  await c.query('SELECT pg_advisory_xact_lock(360,3)');
+  await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[req.params.id]);
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) return bad(res, parsed);
 
@@ -204,10 +206,12 @@ usersRouter.patch('/:id', can('users', 'write'), ah(async (req, res) => {
   }
 
   res.json({ data: await one(`${USER_SQL} WHERE u.id = $1`, [id]) });
-}));
+})));
 
 // ---------- reset password ----------
-usersRouter.post('/:id/reset-password', can('users', 'write'), ah(async (req, res) => {
+usersRouter.post('/:id/reset-password', can('users', 'write'), ah(async (req, res) => tx(async (c) => {
+  await c.query('SELECT pg_advisory_xact_lock(360,3)');
+  await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[req.params.id]);
   const parsed = passwordSchema.safeParse(req.body);
   if (!parsed.success) return bad(res, parsed);
 
@@ -226,7 +230,7 @@ usersRouter.post('/:id/reset-password', can('users', 'write'), ah(async (req, re
   await query('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [id]);
 
   res.json({ data: { id, must_change_password: true } });
-}));
+})));
 
 /** Clear a lockout without changing the password. */
 usersRouter.post('/:id/unlock', can('users', 'write'), ah(async (req, res) => {

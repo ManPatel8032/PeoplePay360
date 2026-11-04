@@ -13,13 +13,14 @@ export const REFRESH_COOKIE_NAME = 'refreshToken';
 /**
  * Signs a 15-minute JWT access token.
  */
-export function signAccessToken(user) {
+export function signAccessToken(user, sessionId) {
   return jwt.sign(
     {
       id: user.id,
       email: user.email,
       role: user.role,
       employee_id: user.employee_id,
+      session_id: sessionId,
     },
     EFFECTIVE_JWT_SECRET,
     { expiresIn: ACCESS_TOKEN_EXPIRY }
@@ -31,7 +32,7 @@ export function signAccessToken(user) {
  */
 export function verifyAccessToken(token) {
   try {
-    return jwt.verify(token, EFFECTIVE_JWT_SECRET);
+    return jwt.verify(token, EFFECTIVE_JWT_SECRET, { algorithms: ['HS256'] });
   } catch (_err) {
     return null;
   }

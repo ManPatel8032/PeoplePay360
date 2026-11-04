@@ -16,10 +16,21 @@
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:nuke": "docker compose down -v",
-    "setup": "npm run db:up && npm install && npm run reset",
-    "test": "npm --workspace server run test"
+    "setup": "npm run db:up && npm ci && npm run seed",
+    "test": "npm --workspace server run test",
+    "build": "npm --workspace client run build",
+    "start": "npm --workspace server start",
+    "db:migrate": "npm --workspace server run db:migrate",
+    "db:audit": "npm --workspace server run db:audit",
+    "db:export": "node backend/src/database-transfer.js export",
+    "db:restore": "node backend/src/database-transfer.js restore",
+    "test:postgres": "node --test backend/test/database.test.mjs",
+    "preview:demo": "npm run build && node backend/test/preview.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

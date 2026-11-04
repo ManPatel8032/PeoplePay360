@@ -3,7 +3,7 @@
  * business logic that actually matters (compute, approve, validate...).
  */
 import { Router } from 'express';
-import { query, one } from '../db.js';
+import { query, one, tx } from '../db.js';
 import { can } from '../auth.js';
 
 /** Wrap an async handler so rejections reach the error middleware. */
@@ -48,7 +48,7 @@ export function crudRouter({ table, module, columns, listSql, itemSql, filters =
       params.push(`%${req.query.search}%`);
       where.push(`${searchCol || `${table}.name`} ILIKE $${params.length}`);
     }
-    params.push(Math.min(Number(req.query.limit) || 200, 500));
+    params.push(Math.max(1, Math.min(Math.trunc(Number(req.query.limit)) || 200, 500)));
     const sql = `${listSql || `SELECT * FROM ${table}`}${
       where.length ? ' WHERE ' + where.join(' AND ') : ''
     } ORDER BY ${orderBy} LIMIT $${params.length}`;
@@ -65,7 +65,7 @@ export function crudRouter({ table, module, columns, listSql, itemSql, filters =
     res.json({ data: row });
   }));
 
-  r.post('/', can(module, 'write'), ah(async (req, res) => {
+  r.post('/', can(module, 'write'), ah(async (req, res) => tx(async () => {
     if (await denied(res, hooks.beforeCreate, req)) return;
     const cols = columns.filter((c) => req.body[c] !== undefined);
     if (!cols.length) return res.status(400).json({ error: 'No fields provided' });
@@ -76,9 +76,9 @@ export function crudRouter({ table, module, columns, listSql, itemSql, filters =
     );
     if (hooks.afterCreate) await hooks.afterCreate(req, row);
     res.status(201).json({ data: row });
-  }));
+  })));
 
-  r.patch('/:id', can(module, 'write'), ah(async (req, res) => {
+  r.patch('/:id', can(module, 'write'), ah(async (req, res) => tx(async () => {
     if (await denied(res, hooks.beforeUpdate, req)) return;
     const cols = columns.filter((c) => req.body[c] !== undefined);
     if (!cols.length) return res.status(400).json({ error: 'No fields provided' });
@@ -90,15 +90,16 @@ export function crudRouter({ table, module, columns, listSql, itemSql, filters =
     if (!row) return res.status(404).json({ error: 'Not found' });
     if (hooks.afterUpdate) await hooks.afterUpdate(req, row);
     res.json({ data: row });
-  }));
+  })));
 
   // `delete` is its own permission — the PS gives Payroll User create/read/update
   // on payruns and payslips but explicitly not delete.
-  r.delete('/:id', can(module, 'delete'), ah(async (req, res) => {
+  r.delete('/:id', can(module, 'delete'), ah(async (req, res) => tx(async () => {
     if (await denied(res, hooks.beforeDelete, req)) return;
-    await query(`DELETE FROM ${table} WHERE id = $1`, [req.params.id]);
+    const gone = await one(`DELETE FROM ${table} WHERE id = $1 RETURNING id`, [req.params.id]);
+    if (!gone) return res.status(404).json({ error: 'Not found' });
     res.status(204).end();
-  }));
+  })));
 
   return r;
 }

@@ -1,0 +1,34 @@
+# One same-origin app + private managed PostgreSQL. Review paid plans in Render.
+services:
+  - type: web
+    name: peoplepay360
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    preDeployCommand: npm run db:migrate
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: peoplepay360-db
+          property: connectionString
+      - key: SEED_ON_BOOT
+        value: "true"
+      - key: DEMO_READ_ONLY
+        value: "true"
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: SEED_PASSWORD
+        sync: false
+databases:
+  - name: peoplepay360-db
+    databaseName: peoplepay360
+    user: peoplepay360
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+    ipAllowList: []

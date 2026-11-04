@@ -8,20 +8,21 @@ import { weeklyHours } from '../lib/dates.js';
 export const schedules = Router();
 
 function validateScheduleLines(lines) {
-  if (!Array.isArray(lines)) return null;
+  if (!Array.isArray(lines)) return 'Schedule lines must be an array';
+  if (!lines.length || lines.length>21) return 'Provide between 1 and 21 schedule lines';
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     const dow = Number(l.day_of_week);
-    if (isNaN(dow) || dow < 0 || dow > 6) {
+    if (!Number.isInteger(dow) || dow < 0 || dow > 6) {
       return `Invalid day of week at row ${i + 1}`;
     }
-    if (!l.start_time || !l.end_time) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d(?::00)?$/.test(l.start_time) || !/^([01]\d|2[0-3]):[0-5]\d(?::00)?$/.test(l.end_time)) {
       return `Start time and end time required at row ${i + 1}`;
     }
     if (l.end_time <= l.start_time) {
       return `End time (${l.end_time}) must be after start time (${l.start_time}) at row ${i + 1}`;
     }
-    if (l.break_minutes !== undefined && Number(l.break_minutes) < 0) {
+    if (l.break_minutes !== undefined && (!Number.isInteger(Number(l.break_minutes)) || Number(l.break_minutes) < 0)) {
       return `Break minutes cannot be negative at row ${i + 1}`;
     }
   }
@@ -34,7 +35,7 @@ schedules.get('/', can('schedules', 'read'), ah(async (_req, res) => {
   res.json({
     data: rows.map((s) => {
       const ls = lines.filter((l) => l.schedule_id === s.id);
-      return { ...s, lines: ls, hours_per_week: Math.round(weeklyHours(ls) * 100) / 100, day_count: ls.length };
+      return { ...s, lines: ls, hours_per_week: Math.round(weeklyHours(ls) * 100) / 100, day_count: new Set(ls.map(l=>l.day_of_week)).size };
     }),
   });
 }));
@@ -45,7 +46,7 @@ schedules.get('/:id', can('schedules', 'read'), ah(async (req, res) => {
   const lines = await query(
     'SELECT * FROM schedule_lines WHERE schedule_id = $1 ORDER BY day_of_week, start_time', [s.id]
   );
-  res.json({ data: { ...s, lines, hours_per_week: Math.round(weeklyHours(lines) * 100) / 100, day_count: lines.length } });
+  res.json({ data: { ...s, lines, hours_per_week: Math.round(weeklyHours(lines) * 100) / 100, day_count: new Set(lines.map(l=>l.day_of_week)).size } });
 }));
 
 schedules.post('/', can('schedules', 'write'), ah(async (req, res) => {
@@ -79,7 +80,7 @@ schedules.patch('/:id', can('schedules', 'write'), ah(async (req, res) => {
     return res.status(400).json({ error: 'Schedule name cannot be empty' });
   }
 
-  if (Array.isArray(lines)) {
+  if (lines !== undefined) {
     const lineErr = validateScheduleLines(lines);
     if (lineErr) return res.status(400).json({ error: lineErr });
   }

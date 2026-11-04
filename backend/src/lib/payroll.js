@@ -9,7 +9,7 @@
 import { query, one, tx } from '../db.js';
 import {
   scheduledDays, hoursBetween, daysBetween, monthBounds, monthFraction,
-  eachDay, hoursByDayOfWeek, weeklyHours,
+  eachDay, hoursByDayOfWeek, weeklyHours, businessDate,
 } from './dates.js';
 import { evaluateFormula } from './formula.js';
 
@@ -22,7 +22,7 @@ const OVERTIME_GRACE_HOURS = 1;
 /** Working hours in a month when no schedule is on file (a 40-hour week). */
 const DEFAULT_MONTHLY_HOURS = 173;
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => businessDate();
 
 /**
  * The part of a payroll period the contract actually runs for.
@@ -100,7 +100,7 @@ export async function periodStats(employee, contract, periodStart, periodEnd) {
     [employee.id, start, end]
   );
 
-  const attendedDates = new Set(att.map((a) => a.check_in.slice(0, 10)));
+  const attendedDates = new Set(att.filter(a=>a.status!=='absent').map((a) => businessDate(a.check_in)));
   const attendedDays = attendedDates.size;
   const attendanceHours = att.reduce((s, a) => s + hoursBetween(a.check_in, a.check_out), 0);
   const missingCheckouts = att.filter((a) => !a.check_out).length;
@@ -113,14 +113,14 @@ export async function periodStats(employee, contract, periodStart, periodEnd) {
   // 8-hour day under-paid everyone on a longer roster and over-paid part-timers.
   const overtimeHours = att.reduce((s, a) => {
     if (!a.check_out) return s;
-    const fullDay = fullDayOn(a.check_in.slice(0, 10));
+    const fullDay = fullDayOn(businessDate(a.check_in));
     const worked = hoursBetween(a.check_in, a.check_out);
     return worked > fullDay + OVERTIME_GRACE_HOURS ? s + (worked - fullDay) : s;
   }, 0);
 
   // approved leave overlapping the period, split paid vs unpaid (unpaid => LOP)
   const leaves = await query(
-    `SELECT r.*, t.is_paid, t.name AS type_name
+    `SELECT r.*, t.is_paid, t.unit, t.name AS type_name
        FROM time_off_requests r JOIN time_off_types t ON t.id = r.type_id
       WHERE r.employee_id = $1 AND r.state = 'approved'
         AND r.date_from <= $2 AND r.date_to >= $3`,
@@ -132,19 +132,19 @@ export async function periodStats(employee, contract, periodStart, periodEnd) {
   // days. Leave straddling the period boundary is split by working days.
   const countDays = (a, b) => (hasSchedule ? scheduledDays(lines, a, b) : daysBetween(a, b));
 
-  const leaveDates = new Set();
+  const leaveCredits = new Map();
   let paidLeaveDays = 0;
   let unpaidLeaveDays = 0;
   for (const l of leaves) {
     const from = l.date_from > start ? l.date_from : start;
     const to = l.date_to < end ? l.date_to : end;
     if (from > to) continue;
-    for (const d of eachDay(from, to)) leaveDates.add(d);
-
     const wholeDays = countDays(l.date_from, l.date_to);
     const inPeriod = countDays(from, to);
-    const declared = Number(l.duration) || wholeDays;
+    const scheduledHours=eachDay(l.date_from,l.date_to).reduce((sum,date)=>sum+(hasSchedule?(hoursPerDow.get(dowOf(date))||0):DEFAULT_FULL_DAY),0);
+    const declared = l.unit==='hour' ? (scheduledHours ? Number(l.duration)*wholeDays/scheduledHours : 0) : Number(l.duration);
     const d = wholeDays > 0 ? round2(declared * (inPeriod / wholeDays)) : declared;
+    for(const date of eachDay(from,to)) if(!hasSchedule||hoursPerDow.has(dowOf(date))) leaveCredits.set(date,(leaveCredits.get(date)||0)+(wholeDays ? declared/wholeDays : 0));
 
     if (l.is_paid) paidLeaveDays += d;
     else unpaidLeaveDays += d;
@@ -157,9 +157,8 @@ export async function periodStats(employee, contract, periodStart, periodEnd) {
   // Days that have not happened yet are not absences, so an open period (this
   // month's draft run) is not charged for the days still to come.
   const now = today();
-  const absentDays = scheduledDates.filter(
-    (d) => d < now && !attendedDates.has(d) && !leaveDates.has(d)
-  ).length;
+  const attendanceCredits=new Map(att.map(a=>[businessDate(a.check_in),a.status==='absent'?0:a.status==='half_day'?0.5:1]));
+  const absentDays = round2(scheduledDates.reduce((sum,d)=>sum+(d<now?Math.max(0,1-(attendanceCredits.get(d)||0)-(leaveCredits.get(d)||0)):0),0));
 
   const workedDays = round2(Math.max(0, workingDays - unpaidLeaveDays - absentDays));
 
@@ -204,7 +203,8 @@ export async function computeRules(structureId, ctx) {
       if (rule.compute_type === 'fixed') {
         amount = (Number(rule.amount) || 0) * periodRatio;
       } else if (rule.compute_type === 'percent') {
-        const base = byCode[rule.percent_base] ?? cat[rule.percent_base] ?? 0;
+        const base = byCode[rule.percent_base] ?? cat[rule.percent_base];
+        if(base===undefined) throw new Error(`Unknown percentage base: ${rule.percent_base}`);
         amount = (base * (Number(rule.amount) || 0)) / 100;
       } else {
         amount = evalFormula(rule.formula, { ...ctx, RULE: byCode, CAT: cat });
@@ -247,6 +247,9 @@ export async function collectWarnings({
   if (!contract) {
     w.push({ level: 'error', message: 'No contract covers this payroll period' });
   } else {
+    const segments=await query(`SELECT id FROM contracts WHERE employee_id=$1 AND state IN ('running','expired')
+      AND start_date<=$3 AND (end_date IS NULL OR end_date>=$2)`,[employee.id,periodStart,periodEnd]);
+    if(segments.length>1) w.push({level:'error',message:'This period spans multiple contracts. Split it at the contract change date so each wage is calculated correctly.'});
     if (!contract.structure_id) w.push({ level: 'warning', message: 'Contract has no salary structure assigned' });
     if (contract.structure_id && payrunStructureId && contract.structure_id !== payrunStructureId) {
       const names = await one(
@@ -365,9 +368,19 @@ export function buildPayrollContext(contract, stats, periodStart, periodEnd) {
 
 /** Compute (or recompute) one payslip in place. */
 export async function computePayslip(payslipId) {
+  return tx(async (c) => {
+    const {rows:[parent]}=await c.query('SELECT payrun_id FROM payslips WHERE id=$1',[payslipId]);
+    if (!parent) throw Object.assign(new Error('Payslip not found'),{status:404});
+    await c.query('SELECT id FROM payruns WHERE id=$1 FOR UPDATE',[parent.payrun_id]);
+    await c.query('SELECT id FROM payslips WHERE id=$1 FOR UPDATE',[payslipId]);
+    return computeLockedPayslip(payslipId);
+  });
+}
+
+async function computeLockedPayslip(payslipId) {
   const slip = await one('SELECT * FROM payslips WHERE id = $1', [payslipId]);
   if (!slip) throw Object.assign(new Error('Payslip not found'), { status: 404 });
-  if (['validated', 'paid'].includes(slip.state))
+  if (!['draft', 'computed'].includes(slip.state))
     throw Object.assign(new Error('Cannot recompute a validated or paid payslip'), { status: 400 });
 
   const employee = await one('SELECT * FROM employees WHERE id = $1', [slip.employee_id]);
@@ -402,6 +415,10 @@ export async function computePayslip(payslipId) {
   }
 
   await tx(async (c) => {
+    await c.query(`INSERT INTO payslip_employee_details(payslip_id,employee_name,employee_number,department_name,bank_account,work_email)
+      SELECT $1,e.name,e.employee_number,d.name,e.bank_account,e.work_email FROM employees e LEFT JOIN departments d ON d.id=e.department_id WHERE e.id=$2
+      ON CONFLICT(payslip_id) DO UPDATE SET employee_name=EXCLUDED.employee_name,employee_number=EXCLUDED.employee_number,
+        department_name=EXCLUDED.department_name,bank_account=EXCLUDED.bank_account,work_email=EXCLUDED.work_email`,[slip.id,employee.id]);
     await c.query('DELETE FROM payslip_lines WHERE payslip_id = $1', [slip.id]);
     for (const l of lines) {
       await c.query(
@@ -410,11 +427,13 @@ export async function computePayslip(payslipId) {
         [slip.id, l.rule_id ?? null, l.code, l.name, l.category, l.sequence, l.amount]
       );
     }
+    await c.query('DELETE FROM payslip_warnings WHERE payslip_id=$1',[slip.id]);
+    for (const w of warnings) await c.query('INSERT INTO payslip_warnings(payslip_id,level,message) VALUES ($1,$2,$3)',[slip.id,w.level,w.message]);
     await c.query(
       `UPDATE payslips SET contract_id=$1, structure_id=$2, worked_days=$3, leave_days=$4,
-                           gross=$5, net=$6, state='computed', warnings=$7::jsonb WHERE id=$8`,
+                           gross=$5, net=$6, state='computed' WHERE id=$7`,
       [contract?.id ?? null, structureId ?? null, stats.workedDays, stats.leaveDays,
-       gross, net, JSON.stringify(warnings), slip.id]
+       gross, net, slip.id]
     );
   });
 
@@ -425,10 +444,13 @@ export async function computePayslip(payslipId) {
 
 export async function getPayslip(id) {
   const slip = await one(
-    `SELECT p.*, e.name AS employee_name, e.work_email, e.bank_account,
-            d.name AS department_name, s.name AS structure_name, r.name AS payrun_name
+    `SELECT p.*, COALESCE((SELECT warnings FROM payslip_warning_summary WHERE payslip_id=p.id),'[]'::jsonb) AS warnings,
+            COALESCE(h.employee_name,e.name) AS employee_name, COALESCE(h.work_email,e.work_email) AS work_email,
+            COALESCE(h.bank_account,e.bank_account) AS bank_account,
+            COALESCE(h.department_name,d.name) AS department_name, s.name AS structure_name, r.name AS payrun_name
        FROM payslips p
        JOIN employees e ON e.id = p.employee_id
+       LEFT JOIN payslip_employee_details h ON h.payslip_id=p.id
        LEFT JOIN departments d ON d.id = e.department_id
        LEFT JOIN salary_structures s ON s.id = p.structure_id
        LEFT JOIN payruns r ON r.id = p.payrun_id

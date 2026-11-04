@@ -284,7 +284,7 @@ export function Modal({ title, onClose, children, width = 560 }) {
   return (
     <div
       onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgb(15 23 42 / .45)', zIndex: 50,
+      style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', zIndex: 50,
                display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
     >
       <div

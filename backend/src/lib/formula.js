@@ -192,12 +192,10 @@ function evaluate(node, ctx) {
       if (object === null || typeof object !== 'object') {
         throw new TypeError(`Cannot read '${node.property}' — not a lookup table`);
       }
-      // RULE.<code> / CAT.<category>: a rule that has not run yet counts as 0,
-      // exactly as it did before, so sequence mistakes stay survivable.
-      const value = Object.prototype.hasOwnProperty.call(object, node.property)
-        ? object[node.property]
-        : 0;
-      return typeof value === 'number' ? value : 0;
+      if (!Object.prototype.hasOwnProperty.call(object,node.property)) {
+        throw new ReferenceError(`Unknown rule or category '${node.property}'; check the rule sequence`);
+      }
+      return object[node.property];
     }
 
     case 'call': {
@@ -242,11 +240,12 @@ function evaluate(node, ctx) {
   }
 }
 
-/** Evaluate one formula. Returns a finite number, or 0 when the result is not one. */
+/** A non-finite result is a blocking payroll error, never a silent zero. */
 export function evaluateFormula(formula, ctx) {
   if (!formula) return 0;
   const out = evaluate(astFor(formula), ctx);
-  return Number.isFinite(out) ? out : 0;
+  if (!Number.isFinite(out)) throw new Error('Formula must produce a finite number');
+  return out;
 }
 
 /** Parse without evaluating, so a rule can be checked when it is saved. */

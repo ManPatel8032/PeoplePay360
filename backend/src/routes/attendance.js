@@ -33,30 +33,17 @@ function writeTarget(req, requestedId) {
  * Get employee's scheduled full-day work hours for a specific date from their contract/schedule.
  * Defaults to 8 hours if no schedule is assigned.
  */
-export async function getEmployeeFullDayHours(employeeId, checkInDate = new Date()) {
-  if (!employeeId) return 8;
-  try {
-    const row = await one(
-      `SELECT sl.start_time, sl.end_time, sl.break_minutes
-         FROM contracts c
-         JOIN schedule_lines sl ON sl.schedule_id = c.schedule_id
-        WHERE c.employee_id = $1
-          AND c.state = 'running'
-          AND sl.day_of_week = EXTRACT(DOW FROM $2::timestamptz)
-        LIMIT 1`,
-      [employeeId, checkInDate]
-    );
-    if (row && row.start_time && row.end_time) {
-      const [sh, sm] = row.start_time.split(':').map(Number);
-      const [eh, em] = row.end_time.split(':').map(Number);
-      const breakH = (Number(row.break_minutes) || 0) / 60;
-      const scheduled = (eh + em / 60) - (sh + sm / 60) - breakH;
-      if (scheduled > 0) return Math.round(scheduled * 100) / 100;
-    }
-  } catch (err) {
-    // Fall back to standard 8 hours
-  }
-  return 8;
+export async function getEmployeeFullDayHours(employeeId,checkInDate=new Date()) {
+  if(!employeeId) return 8;
+  const row=await one(`SELECT SUM(EXTRACT(EPOCH FROM (sl.end_time-sl.start_time))/3600-sl.break_minutes/60.0) AS hours
+    FROM employees e LEFT JOIN LATERAL (
+      SELECT schedule_id FROM contracts WHERE employee_id=e.id AND state IN ('running','expired')
+      AND start_date<=($2::timestamptz AT TIME ZONE 'Asia/Kolkata')::date
+      AND (end_date IS NULL OR end_date>=($2::timestamptz AT TIME ZONE 'Asia/Kolkata')::date)
+      ORDER BY start_date DESC LIMIT 1
+    ) c ON TRUE JOIN schedule_lines sl ON sl.schedule_id=COALESCE(c.schedule_id,e.schedule_id)
+    WHERE e.id=$1 AND sl.day_of_week=EXTRACT(DOW FROM $2::timestamptz AT TIME ZONE 'Asia/Kolkata')`,[employeeId,checkInDate]);
+  return Number(row?.hours)>0 ? Number(row.hours) : 8;
 }
 
 /**
@@ -78,7 +65,7 @@ export function deriveAttendanceStatus(h, defaultStatus = 'present', fullDayHour
       ? 'present'
       : defaultStatus;
   }
-  if (h > 4) return 'half_day';
+  if (h > fullDay / 2) return 'half_day';
   return 'absent';
 }
 
@@ -146,7 +133,6 @@ attendance.get('/today-status', can('attendance', 'read'), ah(async (req, res) =
       WHERE a.employee_id = $1
         AND (
           a.check_in >= CURRENT_DATE
-          OR a.check_in >= NOW() - INTERVAL '24 hours'
           OR (a.check_out IS NULL AND a.check_in >= NOW() - INTERVAL '16 hours')
         )
       ORDER BY (a.check_out IS NULL) DESC, a.check_in DESC
@@ -201,7 +187,7 @@ attendance.get('/', can('attendance', 'read'), ah(async (req, res) => {
   const missingCountRow = await one(missingCountSql, missingCountParams);
   const missingCount = missingCountRow?.count || 0;
 
-  const limit = Math.min(Number(req.query.limit) || 200, 500);
+  const limit = Math.max(1,Math.min(Math.trunc(Number(req.query.limit)) || 200, 500));
   params.push(limit);
 
   const sql = `${ATT_SQL}${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY a.check_in DESC LIMIT $${params.length}`;
@@ -255,6 +241,8 @@ attendance.post('/check-in', can('attendance', 'write'), ah(async (req, res) => 
   }
   const employeeId = selfId;
 
+  const stale=await one("SELECT id FROM attendance WHERE employee_id=$1 AND check_out IS NULL AND check_in<NOW()-INTERVAL '16 hours' LIMIT 1",[employeeId]);
+  if(stale && req.user.role!=='admin') return res.status(409).json({error:'Your previous shift needs HR or Admin review before a new check-in'});
   // Auto-close any stale unclosed attendance records from prior days (> 16 hours ago)
   await query(
     `UPDATE attendance
@@ -485,6 +473,7 @@ attendance.patch('/:id', can('attendance', 'write'), ah(async (req, res) => {
   const moved = writeTarget(req, req.body.employee_id ?? existing.employee_id);
   if (moved.error) return res.status(403).json({ error: moved.error });
   const employee_id = moved.employeeId;
+  if (rejected(res,await blockManagerAttendance(req,employee_id))) return;
 
   const check_in = req.body.check_in !== undefined ? req.body.check_in : existing.check_in;
   const check_out = req.body.check_out !== undefined ? req.body.check_out : existing.check_out;

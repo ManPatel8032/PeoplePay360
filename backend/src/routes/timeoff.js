@@ -4,7 +4,7 @@ import { query, one, tx } from '../db.js';
 import { can, scope } from '../auth.js';
 import { employeeScopeFilter, canSeeEmployee } from '../lib/guards.js';
 import { ah } from '../lib/crud.js';
-import { daysBetween, scheduledDays } from '../lib/dates.js';
+import { daysBetween, scheduledDays, eachDay, hoursByDayOfWeek } from '../lib/dates.js';
 
 /** Leave is booked in half-day steps — nothing finer. */
 const INCREMENT = 0.5;
@@ -31,7 +31,7 @@ types.get('/:id', can('timeoff', 'read'), ah(async (req, res) => {
 }));
 
 types.post('/', can('timeoff_approve', 'write'), ah(async (req, res) => {
-  const { name, code, unit = 'day', requires_allocation = true, requires_approval = true, is_paid = true, color = '#4f46e5' } = req.body;
+  const { name, code, unit = 'day', requires_allocation = true, requires_approval = true, is_paid = true, color = '#0454d9' } = req.body;
   if (!name || !name.trim()) return res.status(400).json({ error: 'Name is required' });
   if (!code || !code.trim()) return res.status(400).json({ error: 'Code is required' });
 
@@ -96,10 +96,14 @@ types.delete('/:id', can('timeoff_approve', 'write'), ah(async (req, res) => {
 // window — a 2030 grant must not appear to fund leave taken in 2041.
 const ALLOC_SQL = `
   SELECT a.*, e.name AS employee_name, e.employee_number, t.name AS type_name, t.unit, t.color AS type_color,
-         COALESCE((SELECT SUM(duration) FROM time_off_requests
+         CASE WHEN a.state='approved' THEN LEAST(a.amount,GREATEST(0,COALESCE((SELECT SUM(duration) FROM time_off_requests
                     WHERE employee_id = a.employee_id AND type_id = a.type_id AND state = 'approved'
                       AND date_from >= a.valid_from
-                      AND (a.valid_to IS NULL OR date_to <= a.valid_to)), 0) AS taken
+                      AND (a.valid_to IS NULL OR date_to <= a.valid_to)), 0)
+           - COALESCE((SELECT SUM(earlier.amount) FROM allocations earlier
+             WHERE earlier.employee_id=a.employee_id AND earlier.type_id=a.type_id AND earlier.state='approved'
+               AND earlier.valid_from=a.valid_from AND earlier.valid_to IS NOT DISTINCT FROM a.valid_to AND earlier.id<a.id),0)))
+           ELSE 0 END AS taken
     FROM allocations a
     JOIN employees e ON e.id = a.employee_id
     JOIN time_off_types t ON t.id = a.type_id`;
@@ -169,6 +173,7 @@ allocations.get('/:id', can('allocations', 'read'), ah(async (req, res) => {
 allocations.post('/', can('allocations', 'write'), ah(async (req, res) => {
   const { employee_id, type_id, amount, state = 'approved', valid_from, valid_to, note } = req.body;
   if (!employee_id) return res.status(400).json({ error: 'Employee is required' });
+  if(Number(employee_id)===req.user.employee_id && req.user.role!=='admin' && state==='approved') return res.status(403).json({error:'You cannot approve your own allocation'});
   if (!type_id) return res.status(400).json({ error: 'Time off type is required' });
   const numAmount = Number(amount);
   if (isNaN(numAmount) || numAmount <= 0) return res.status(400).json({ error: 'Amount must be greater than 0' });
@@ -199,6 +204,8 @@ allocations.post('/', can('allocations', 'write'), ah(async (req, res) => {
 }));
 
 allocations.post('/:id/approve', can('allocations', 'write'), ah(async (req, res) => {
+  const own=await one('SELECT employee_id FROM allocations WHERE id=$1',[req.params.id]);
+  if(own?.employee_id===req.user.employee_id && req.user.role!=='admin') return res.status(403).json({error:'You cannot approve your own allocation'});
   const row = await one("UPDATE allocations SET state='approved' WHERE id=$1 RETURNING id", [req.params.id]);
   if (!row) return res.status(404).json({ error: 'Not found' });
   const full = await one(`${ALLOC_SQL} WHERE a.id = $1`, [row.id]);
@@ -319,6 +326,10 @@ const BALANCES_SQL = `
     ) k ON TRUE
    ORDER BY t.name`;
 
+export async function balancesFor(employeeId,on=today()) {
+  return (await query(BALANCES_SQL,[employeeId,on,on])).map(r=>({...r,...shapeBalance(r)}));
+}
+
 /**
  * The weekly pattern that applies to an employee on a date: the schedule on the
  * contract covering that date, else the employee's default schedule.
@@ -348,8 +359,9 @@ async function scheduleLinesFor(employeeId, on) {
 async function workingDaysFor(employeeId, from, to) {
   const lines = await scheduleLinesFor(employeeId, from);
   const calendar = daysBetween(from, to);
-  if (!lines.length) return { working: calendar, calendar, scheduled: false };
-  return { working: scheduledDays(lines, from, to), calendar, scheduled: true };
+  if (!lines.length) return { working: calendar, hours: calendar*8, calendar, scheduled: false };
+  const hours=hoursByDayOfWeek(lines);
+  return { working: scheduledDays(lines, from, to), hours:eachDay(from,to).reduce((n,d)=>n+(hours.get(new Date(d+'T00:00:00Z').getUTCDay())||0),0), calendar, scheduled: true };
 }
 
 /** The first live request that collides with [from, to], if any. */
@@ -506,7 +518,7 @@ requests.post('/', can('timeoff', 'write'), ah(async (req, res) => {
   }
 
   const supplied = req.body.duration !== undefined && req.body.duration !== null && req.body.duration !== '';
-  const duration = supplied ? Number(req.body.duration) : days.working;
+  const duration = supplied ? Number(req.body.duration) : (type.unit==='hour' ? days.hours : days.working);
   if (!Number.isFinite(duration) || duration <= 0) {
     return res.status(400).json({ error: 'Duration must be greater than 0', fields: { duration: ['Invalid duration'] } });
   }
@@ -522,6 +534,7 @@ requests.post('/', can('timeoff', 'write'), ah(async (req, res) => {
       fields: { duration: ['Longer than the range'] },
     });
   }
+  if(type.unit==='hour' && duration>days.hours) return res.status(400).json({error:'Requested hours exceed scheduled hours in this range'});
 
   // Guard: if an allocation is required, check the balance for these exact dates
   if (type.requires_allocation) {
@@ -563,9 +576,10 @@ requests.post('/:id/approve', can('timeoff_approve', 'write'), ah(async (req, re
   const out = await tx(async (c) => {
     const { rows: [r] } = await c.query('SELECT * FROM time_off_requests WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (!r) return { status: 404, body: { error: 'Not found' } };
+    if(r.employee_id===req.user.employee_id && req.user.role!=='admin') return {status:403,body:{error:'You cannot approve your own leave'}};
     await c.query('SELECT id FROM employees WHERE id = $1 FOR UPDATE', [r.employee_id]);
 
-    if (r.state === 'approved') return { status: 400, body: { error: 'Already approved' } };
+    if (!['draft','to_approve'].includes(r.state)) return {status:400,body:{error:'Only pending requests can be approved'}};
     if (r.state === 'cancelled') return { status: 400, body: { error: 'A cancelled request cannot be approved' } };
 
     const { rows: [type] } = await c.query('SELECT * FROM time_off_types WHERE id = $1', [r.type_id]);

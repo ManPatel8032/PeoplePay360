@@ -190,7 +190,7 @@ export default function PayrunWizardModal({ onClose, onCreated }) {
                         {/* The contract decides which rules apply, so say so when it
                             differs from the structure chosen for the batch. */}
                         {emp.structure_id && String(emp.structure_id) !== String(form.structure_id) && (
-                          <div className="meta" style={{ color: 'var(--warning, #b45309)' }}>
+                          <div className="meta" style={{ color: 'var(--warning)' }}>
                             Paid on {emp.structure_name}
                           </div>
                         )}
@@ -210,7 +210,7 @@ export default function PayrunWizardModal({ onClose, onCreated }) {
                           <div>
                             <Badge value="eligible" tone="success" />
                             {emp.warnings.map((w, i) => (
-                              <div key={i} style={{ fontSize: 12, color: 'var(--warning, #b45309)', marginTop: 2 }}>⚠ {w}</div>
+                              <div key={i} style={{ fontSize: 12, color: 'var(--warning)', marginTop: 2 }}>⚠ {w}</div>
                             ))}
                           </div>
                         ) : (

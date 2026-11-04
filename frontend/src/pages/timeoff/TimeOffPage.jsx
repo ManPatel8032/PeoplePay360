@@ -311,7 +311,7 @@ export default function TimeOffPage() {
               </button>
               <button
                 className="btn btn-sm"
-                style={{ color: 'var(--danger)', borderColor: '#fca5a5', background: '#fef2f2' }}
+                style={{ color: 'var(--danger)', borderColor: 'var(--danger-border)', background: 'var(--danger-soft)' }}
                 onClick={(e) => handleCancelRequest(e, r)}
                 title="Cancel leave request"
               >
@@ -331,8 +331,8 @@ export default function TimeOffPage() {
                 className="btn btn-sm"
                 style={{
                   color: 'var(--danger)',
-                  borderColor: '#fca5a5',
-                  background: '#fef2f2',
+                  borderColor: 'var(--danger-border)',
+                  background: 'var(--danger-soft)',
                   padding: '3px 8px',
                   fontWeight: 600,
                 }}
@@ -535,7 +535,7 @@ export default function TimeOffPage() {
     requires_allocation: true,
     requires_approval: true,
     is_paid: true,
-    color: '#4f46e5',
+    color: '#0454d9',
   });
 
   const openCreateTypeModal = () => {
@@ -547,7 +547,7 @@ export default function TimeOffPage() {
       requires_allocation: true,
       requires_approval: true,
       is_paid: true,
-      color: '#4f46e5',
+      color: '#0454d9',
     });
     setTypeFormError(null);
     setTypeModalOpen(true);

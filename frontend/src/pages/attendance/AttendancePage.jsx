@@ -514,8 +514,8 @@ export default function AttendancePage() {
         <Card
           className="card"
           style={{
-            background: isCheckedIn ? '#ecfdf5' : todayStatus?.check_out ? '#f0fdf4' : 'var(--surface)',
-            borderColor: isCheckedIn ? '#a7f3d0' : todayStatus?.check_out ? '#bbf7d0' : 'var(--border)',
+            background: isCheckedIn ? 'var(--success-soft)' : todayStatus?.check_out ? 'var(--success-soft)' : 'var(--surface)',
+            borderColor: isCheckedIn ? 'var(--success-border)' : todayStatus?.check_out ? 'var(--success-border)' : 'var(--border)',
             marginBottom: 16,
           }}
         >

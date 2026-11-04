@@ -17,6 +17,7 @@ if (process.env.SMTP_HOST) {
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT) || 587,
     secure: Number(process.env.SMTP_PORT) === 465,
+    requireTLS: Number(process.env.SMTP_PORT) !== 465,
     auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
   });
 }
@@ -26,7 +27,7 @@ const money = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDig
 export async function sendPayslipMail(slip, pdfBuffer) {
   const filename = `payslip-${slip.employee_name.replace(/\W+/g, '-')}-${slip.period_start}.pdf`;
   const message = {
-    from: process.env.MAIL_FROM || 'payroll@peoplepay360.local',
+    from: process.env.MAIL_FROM || 'payroll@peoplepay360.example',
     to: slip.work_email,
     subject: `Payslip — ${slip.period_start} to ${slip.period_end}`,
     text: `Hi ${slip.employee_name},\n\nYour payslip for ${slip.period_start} – ${slip.period_end} is attached.\nNet payable: ${money(slip.net)}\n\n— PeoplePay360 Payroll`,

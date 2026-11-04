@@ -80,6 +80,7 @@ contracts.post('/check-overlap', can('contracts', 'read'), ah(async (req, res) =
   if (!employee_id || !start_date) {
     return res.status(400).json({ error: 'employee_id and start_date are required' });
   }
+  if (!canSeeEmployee(req,employee_id,'contracts')) return res.status(403).json({error:'This contract is outside your access'});
   const overlapping = await findOverlappingContracts(employee_id, start_date, end_date, exclude_id);
   res.json({ data: { overlapping } });
 }));
@@ -237,9 +238,6 @@ contracts.delete('/:id', can('contracts', 'delete'), ah(async (req, res) => {
   }
   if (rejected(res, await blockPayrollStaffPay(req, contract.employee_id))) return;
 
-  // Clear contract_id on any payslips referencing this contract
-  await query('UPDATE payslips SET contract_id = NULL WHERE contract_id = $1', [req.params.id]);
-
   await query('DELETE FROM contracts WHERE id = $1', [req.params.id]);
   res.status(204).end();
 }));
@@ -248,6 +246,7 @@ contracts.delete('/:id', can('contracts', 'delete'), ah(async (req, res) => {
 contracts.post('/:id/check-overlap', can('contracts', 'read'), ah(async (req, res) => {
   const c = await one('SELECT * FROM contracts WHERE id = $1', [req.params.id]);
   if (!c) return res.status(404).json({ error: 'Not found' });
+  if (!canSeeEmployee(req,c.employee_id,'contracts')) return res.status(403).json({error:'This contract is outside your access'});
   const overlapping = await findOverlappingContracts(c.employee_id, c.start_date, c.end_date, c.id);
   res.json({ data: { overlapping } });
 }));

@@ -1,6 +1,9 @@
 /** Date helpers. All dates are ISO 'YYYY-MM-DD' strings. */
 
 export const iso = (d) => new Date(d).toISOString().slice(0, 10);
+export const businessDate = (d=new Date()) => new Intl.DateTimeFormat('en-CA', {
+  timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',
+}).format(new Date(d));
 
 export function eachDay(from, to) {
   const out = [];

@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+**/node_modules
+**/dist
+backend/outbox
+backend/test
+artifacts
+client
+*.mp4
+*.pdf
+*.dump
+*.backup
+coverage

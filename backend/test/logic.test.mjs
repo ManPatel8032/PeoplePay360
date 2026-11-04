@@ -275,5 +275,10 @@ test('negative net pay fallback is bounded to 0', async () => {
   assert.equal(net, 0);
 });
 
+test('invalid formula dependencies and nonfinite amounts block payroll',()=>{
+  assert.throws(()=>evalFormula('1 / 0',{}),/finite/);
+  assert.throws(()=>evalFormula('RULE.NOT_YET_COMPUTED',{RULE:{}}),/sequence/);
+});
+
 
 

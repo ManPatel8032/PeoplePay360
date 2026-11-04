@@ -312,7 +312,9 @@ test('attendance clock rules: half day is greater than 4 hours and less than ful
   assert.equal(deriveAttendanceStatus(6.5, 'present', 6), 'present');
   assert.equal(deriveAttendanceStatus(6.0, 'present', 6), 'present');
   assert.equal(deriveAttendanceStatus(5.0, 'present', 6), 'half_day');
-  assert.equal(deriveAttendanceStatus(4.0, 'present', 6), 'absent');
+  assert.equal(deriveAttendanceStatus(4.0, 'present', 6), 'half_day');
+  assert.equal(deriveAttendanceStatus(3.0, 'present', 6), 'absent');
+  assert.equal(deriveAttendanceStatus(3.0, 'present', 4), 'half_day');
 
   assert.equal(deriveAttendanceStatus(10.0, 'present', 10), 'present');
   assert.equal(deriveAttendanceStatus(7.5, 'present', 10), 'half_day');
