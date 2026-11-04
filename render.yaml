@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # One same-origin app + private managed PostgreSQL. Review paid plans in Render.
 services:
   - type: web
@@ -32,3 +33,35 @@ databases:
     plan: basic-256mb
     postgresMajorVersion: "16"
     ipAllowList: []
+=======
+services:
+  - type: web
+    name: peoplepay360-api
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm run seed && npm start
+    envVars:
+      - key: DATABASE_URL
+        value: postgresql://neondb_owner:YOUR_NEON_DATABASE_PASSWORD@ep-rapid-thunder-b3i6n9pg-pooler.c-4.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+      - key: JWT_SECRET
+        generateValue: true
+      - key: NODE_ENV
+        value: production
+      - key: ALLOW_DEV_AUTH
+        value: "0"
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        value: genaihthon@gmail.com
+      - key: SMTP_PASS
+        value: YOUR_SMTP_APP_PASSWORD
+      - key: MAIL_FROM
+        value: "PeoplePay360 Payroll <genaihthon@gmail.com>"
+      - key: MAIL_REDIRECT_TO
+        value: genaihthon@gmail.com
+>>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79

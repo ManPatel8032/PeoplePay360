@@ -9,20 +9,37 @@ export function useApi(fetcher, deps = []) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const hasDataRef = useRef(false);
 
-  const reload = useCallback(() => {
+  const reload = useCallback((silent = false) => {
     let alive = true;
-    setLoading(true);
+    if (!silent && !hasDataRef.current) {
+      setLoading(true);
+    }
     setError(null);
     Promise.resolve(fetcher())
-      .then((d) => alive && setData(d))
+      .then((d) => {
+        if (alive) {
+          setData(d);
+          hasDataRef.current = true;
+        }
+      })
       .catch((e) => alive && setError(e))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 
-  useEffect(() => reload(), [reload]);
+  useEffect(() => reload(hasDataRef.current), [reload]);
+
+  useEffect(() => {
+    const onCacheUpdate = () => {
+      reload(true);
+    };
+    window.addEventListener('api-cache-updated', onCacheUpdate);
+    return () => window.removeEventListener('api-cache-updated', onCacheUpdate);
+  }, [reload]);
+
   return { data, loading, error, reload, setData };
 }
 
@@ -284,8 +301,15 @@ export function Modal({ title, onClose, children, width = 560 }) {
   return (
     <div
       onClick={onClose}
+<<<<<<< HEAD
       style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', zIndex: 50,
                display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+=======
+      style={{
+        position:   'fixed', inset: 0, background: 'rgb(15 23 42 / .45)', zIndex: 50,
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16
+      }}
+>>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -316,26 +340,42 @@ export const empNumberColumn = {
 };
 
 /**
- * Debounce a rapidly changing value by `delay` ms.
+ * Debounce function utility with cancel() and flush() methods.
+ * Single reusable debounce implementation throughout the project.
  */
-export function useDebounce(value, delay = 300) {
-  const [debouncedValue, setDebouncedValue] = useState(value);
+export function debounce(callback, delay = 300) {
+  let timeoutId = null;
+  let lastArgs = null;
 
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedValue(value);
+  const debounced = (...args) => {
+    lastArgs = args;
+    clearTimeout(timeoutId);
+
+    timeoutId = setTimeout(() => {
+      callback(...args);
+      timeoutId = null;
     }, delay);
+  };
 
-    return () => {
-      clearTimeout(handler);
-    };
-  }, [value, delay]);
+  debounced.cancel = () => {
+    clearTimeout(timeoutId);
+    timeoutId = null;
+  };
 
-  return debouncedValue;
+  debounced.flush = () => {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+      if (lastArgs) callback(...lastArgs);
+    }
+  };
+
+  return debounced;
 }
 
 /**
- * Universal SearchInput with debounce, search icon, and instant clear button.
+ * Universal SearchInput with debounce, search icon,
+ * and instant clear button.
  */
 export function SearchInput({
   value: externalValue,
@@ -349,47 +389,82 @@ export function SearchInput({
   ...props
 }) {
   const [internalValue, setInternalValue] = useState(externalValue ?? '');
-  const debounced = useDebounce(internalValue, delay);
+
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
-  const isMountedRef = useRef(false);
+
   const lastNotifiedRef = useRef(externalValue ?? '');
+  const prevExternalValueRef = useRef(externalValue);
 
-  // Synchronize when external value changes from outside (e.g. Reset button)
-  useEffect(() => {
-    if (externalValue !== undefined && externalValue !== internalValue) {
-      setInternalValue(externalValue);
-      lastNotifiedRef.current = externalValue;
-    }
-  }, [externalValue]);
+  // Stable debounced search function using the shared debounce() utility
+  const debouncedSearch = useMemo(
+    () =>
+      debounce((value) => {
+        lastNotifiedRef.current = value;
+        onChangeRef.current?.(value);
+      }, delay),
+    [delay]
+  );
 
-  // Notify parent of debounced change only when debounced actually changes
+  // Sync external value changes (e.g. Reset Filters button, programmatic reset)
   useEffect(() => {
-    if (!isMountedRef.current) {
-      isMountedRef.current = true;
-      return;
+    if (externalValue !== prevExternalValueRef.current) {
+      prevExternalValueRef.current = externalValue;
+      const normalized = externalValue ?? '';
+      // Only sync if the change came from the outside, not from our own debounced notification
+      if (normalized !== lastNotifiedRef.current) {
+        debouncedSearch.cancel();
+        setInternalValue(normalized);
+        lastNotifiedRef.current = normalized;
+      }
     }
-    if (debounced !== lastNotifiedRef.current) {
-      lastNotifiedRef.current = debounced;
-      onChangeRef.current?.(debounced);
-    }
-  }, [debounced]);
+  }, [externalValue, debouncedSearch]);
+
+  // Cleanup debounce timer when component unmounts
+  useEffect(() => {
+    return () => {
+      debouncedSearch.cancel();
+    };
+  }, [debouncedSearch]);
 
   const handleInputChange = (e) => {
     const val = e.target.value;
+
     setInternalValue(val);
+
+    // Immediate callback — runs on every keystroke
     onImmediateChange?.(val);
+
+    // Debounced callback — runs after user stops typing
+    debouncedSearch(val);
   };
 
   const handleClear = () => {
+    debouncedSearch.cancel();
+
     setInternalValue('');
     lastNotifiedRef.current = '';
+
     onImmediateChange?.('');
     onChangeRef.current?.('');
   };
 
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      debouncedSearch.flush?.();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      handleClear();
+    }
+    props.onKeyDown?.(e);
+  };
+
   return (
-    <div className={`search-input-wrap ${className}`} style={style}>
+    <div
+      className={`search-input-wrap ${className}`}
+      style={style}
+    >
       <svg
         className="search-icon"
         viewBox="0 0 24 24"
@@ -402,6 +477,7 @@ export function SearchInput({
         <circle cx="11" cy="11" r="8" />
         <line x1="21" y1="21" x2="16.65" y2="16.65" />
       </svg>
+
       <input
         type="text"
         id={id}
@@ -409,8 +485,11 @@ export function SearchInput({
         placeholder={placeholder}
         value={internalValue}
         onChange={handleInputChange}
+        onKeyDown={handleKeyDown}
+        autoComplete="off"
         {...props}
       />
+
       {Boolean(internalValue) && (
         <button
           type="button"
@@ -418,6 +497,7 @@ export function SearchInput({
           onClick={handleClear}
           title="Clear search"
           aria-label="Clear search"
+          tabIndex={-1}
         >
           ✕
         </button>
@@ -425,4 +505,6 @@ export function SearchInput({
     </div>
   );
 }
+
+
 

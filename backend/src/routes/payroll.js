@@ -2,7 +2,11 @@
 import { Router } from 'express';
 import { query, one, tx } from '../db.js';
 import { can } from '../auth.js';
+<<<<<<< HEAD
 import { employeeScopeFilter, canSeeEmployee, isAdmin, blockPayrollCreation, ROLE_HIERARCHY } from '../lib/guards.js';
+=======
+import { employeeScopeFilter, canSeeEmployee, isAdmin, blockPrivilegedManagement, ROLE_HIERARCHY } from '../lib/guards.js';
+>>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
 import { crudRouter, ah } from '../lib/crud.js';
 import { computePayslip, getPayslip, contractForPeriod, periodStats } from '../lib/payroll.js';
 import { validateFormula } from '../lib/formula.js';
@@ -235,7 +239,7 @@ payruns.post('/wizard', can('payruns', 'write'), ah(async (req, res) => {
   // Hierarchy and Self-Payroll Guard
   if (!isAdmin(req)) {
     for (const empId of employee_ids) {
-      const blocked = await blockPayrollCreation(req, empId);
+      const blocked = await blockPrivilegedManagement(req, empId);
       if (blocked) {
         return res.status(blocked.status).json(blocked.body);
       }
@@ -317,7 +321,7 @@ payruns.post('/:id/compute', can('payruns', 'write'), ah(async (req, res) => tx(
   if (!isAdmin(req)) {
     const slips = await query("SELECT employee_id FROM payslips WHERE payrun_id = $1 AND state <> 'cancelled'", [run.id]);
     for (const s of slips) {
-      const blocked = await blockPayrollCreation(req, s.employee_id);
+      const blocked = await blockPrivilegedManagement(req, s.employee_id);
       if (blocked) {
         return res.status(blocked.status).json({
           error: `Cannot compute payrun: ${blocked.body.error}`,
@@ -326,9 +330,18 @@ payruns.post('/:id/compute', can('payruns', 'write'), ah(async (req, res) => tx(
     }
   }
 
+<<<<<<< HEAD
   const slips = await query("SELECT id FROM payslips WHERE payrun_id = $1 AND state<>'cancelled'", [run.id]);
   if (!slips.length) return res.status(400).json({error:'A payrun needs at least one payslip'});
   for (const s of slips) await computePayslip(s.id);
+=======
+  const slips = await query('SELECT id FROM payslips WHERE payrun_id = $1', [run.id]);
+  const CHUNK_SIZE = 5;
+  for (let i = 0; i < slips.length; i += CHUNK_SIZE) {
+    const chunk = slips.slice(i, i + CHUNK_SIZE);
+    await Promise.all(chunk.map((s) => computePayslip(s.id)));
+  }
+>>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
   await query("UPDATE payruns SET state='computed' WHERE id=$1", [run.id]);
   res.json({ data: await payrunDetail(run.id) });
 })));
@@ -344,7 +357,7 @@ payruns.post('/:id/validate', can('payruns', 'write'), ah(async (req, res) => tx
 
   if (!isAdmin(req)) {
     for (const p of run.payslips) {
-      const blocked = await blockPayrollCreation(req, p.employee_id);
+      const blocked = await blockPrivilegedManagement(req, p.employee_id);
       if (blocked) {
         return res.status(blocked.status).json({
           error: `Cannot validate payrun: ${blocked.body.error}`,
@@ -353,12 +366,36 @@ payruns.post('/:id/validate', can('payruns', 'write'), ah(async (req, res) => tx
     }
   }
 
+<<<<<<< HEAD
   if (run.state !== 'computed' || !run.payslips.length) return res.status(400).json({error:'Compute a nonempty payrun first'});
   // Recheck every input at validation, including newly removed bank details.
   for (const p of run.payslips) await computePayslip(p.id);
   const refreshed=await payrunDetail(run.id);
   const blocking=refreshed.payslips.flatMap(p=>(p.warnings||[]).filter(w=>w.level==='error').map(w=>`${p.employee_name}: ${w.message}`));
   if (blocking.length) return res.status(400).json({error:'Resolve blocking warnings before validating',blockers:blocking});
+=======
+  let blocking = run.payslips.flatMap((p) =>
+    (p.warnings || []).filter((w) => w.level === 'error').map((w) => `${p.employee_name}: ${w.message}`)
+  );
+
+  // If there are blocking warnings, recompute those slips to check if external fixes (e.g. bank details) resolved them
+  if (blocking.length) {
+    const errorSlips = run.payslips.filter((p) => (p.warnings || []).some((w) => w.level === 'error'));
+    const CHUNK_SIZE = 5;
+    for (let i = 0; i < errorSlips.length; i += CHUNK_SIZE) {
+      const chunk = errorSlips.slice(i, i + CHUNK_SIZE);
+      await Promise.all(chunk.map((p) => computePayslip(p.id)));
+    }
+    const refreshed = await payrunDetail(run.id);
+    run.payslips = refreshed.payslips;
+    blocking = run.payslips.flatMap((p) =>
+      (p.warnings || []).filter((w) => w.level === 'error').map((w) => `${p.employee_name}: ${w.message}`)
+    );
+  }
+
+  if (blocking.length && !(req.body.force && req.user?.role === 'admin'))
+    return res.status(400).json({ error: 'Resolve blocking warnings before validating', blockers: blocking });
+>>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
 
   await tx(async (c) => {
     await c.query("UPDATE payslips SET state='validated' WHERE payrun_id=$1 AND state<>'cancelled'", [run.id]);
@@ -376,7 +413,7 @@ payruns.post('/:id/mark-paid', can('payruns', 'write'), ah(async (req, res) => t
   if (!isAdmin(req)) {
     const slips = await query("SELECT employee_id FROM payslips WHERE payrun_id = $1 AND state <> 'cancelled'", [run.id]);
     for (const s of slips) {
-      const blocked = await blockPayrollCreation(req, s.employee_id);
+      const blocked = await blockPrivilegedManagement(req, s.employee_id);
       if (blocked) {
         return res.status(blocked.status).json({
           error: `Cannot mark payrun paid: ${blocked.body.error}`,
@@ -460,7 +497,7 @@ payslips.post('/:id/compute', can('payslips', 'write'), ah(async (req, res) => {
   if (!slip) return res.status(404).json({ error: 'Not found' });
 
   if (!isAdmin(req)) {
-    const blocked = await blockPayrollCreation(req, slip.employee_id);
+    const blocked = await blockPrivilegedManagement(req, slip.employee_id);
     if (blocked) return res.status(blocked.status).json(blocked.body);
   }
 
@@ -484,9 +521,14 @@ payslips.post('/:id/send', can('payslips', 'write'), ah(async (req, res) => {
   if (!slip) return res.status(404).json({ error: 'Not found' });
   if (!['validated','paid'].includes(slip.state)) return res.status(400).json({error:'Validate the payslip before sending it'});
   if (!slip.work_email) return res.status(400).json({ error: 'Employee has no work email' });
-  const info = await sendPayslipMail(slip, await renderPayslipPdf(slip));
-  await query('UPDATE payslips SET sent_at = now() WHERE id = $1', [slip.id]);
-  res.json({ data: info });
+  try {
+    const info = await sendPayslipMail(slip, await renderPayslipPdf(slip));
+    await query('UPDATE payslips SET sent_at = now() WHERE id = $1', [slip.id]);
+    res.json({ data: info });
+  } catch (err) {
+    console.error('[mail:error]', err);
+    res.status(502).json({ error: `Email failed: ${err.message}` });
+  }
 }));
 
 payslips.delete('/:id', can('payslips', 'delete'), ah(async (req, res) => {

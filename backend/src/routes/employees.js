@@ -4,8 +4,12 @@ import { query, one, tx } from '../db.js';
 import { can, scope } from '../auth.js';
 import { crudRouter, ah } from '../lib/crud.js';
 import { contractForPeriod } from '../lib/payroll.js';
+<<<<<<< HEAD
 import { employeeScopeFilter, canSeeEmployee } from '../lib/guards.js';
 import { balancesFor } from './timeoff.js';
+=======
+import { employeeScopeFilter, canSeeEmployee, blockPrivilegedManagement } from '../lib/guards.js';
+>>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^(\+91[\s-]?)?[0-9]{10}$/;
@@ -64,6 +68,7 @@ export const employees = crudRouter({
   orderBy: 'e.name ASC',
   hooks: {
     beforeCreate: (req) => validateEmployee(req.body, true),
+<<<<<<< HEAD
     beforeUpdate: (req) => validateEmployee(req.body, false),
     beforeDelete: async (req) => {
       const used = await one(`SELECT EXISTS(SELECT 1 FROM contracts WHERE employee_id=$1)
@@ -74,6 +79,48 @@ export const employees = crudRouter({
         OR EXISTS(SELECT 1 FROM users WHERE employee_id=$1)
         OR EXISTS(SELECT 1 FROM employees WHERE manager_id=$1) AS yes`,[req.params.id]);
       if (used.yes) return {status:409,error:'This employee has linked records. Set their status to inactive to preserve history.'};
+=======
+    beforeUpdate: async (req) => {
+      const blockedPriv = await blockPrivilegedManagement(req, req.params.id, 'HR');
+      if (blockedPriv) return { status: blockedPriv.status, error: blockedPriv.body.error };
+      return validateEmployee(req.body, false);
+    },
+    afterUpdate: async (_req, row) => {
+      if (row.work_email) {
+        await query('UPDATE users SET email = $1 WHERE employee_id = $2', [row.work_email, row.id]);
+      }
+    },
+    /*
+     * Drop CASCADE on employee deletion:
+     * When HR/Admin deletes an employee, all their associated records
+     * (payslips, payslip lines, contracts, attendance, time-off requests,
+     * allocations) are deleted via CASCADE, and manager links are unlinked.
+     */
+    beforeDelete: async (req) => {
+      const blockedPriv = await blockPrivilegedManagement(req, req.params.id, 'HR');
+      if (blockedPriv) return { status: blockedPriv.status, error: blockedPriv.body.error };
+      // 1. Clear manager links on any direct reports
+      await query('UPDATE employees SET manager_id = NULL WHERE manager_id = $1', [req.params.id]);
+
+      // 2. Cascade delete payslip lines and payslips (including validated/paid ones)
+      await query(`
+        DELETE FROM payslip_lines
+         WHERE payslip_id IN (SELECT id FROM payslips WHERE employee_id = $1)
+      `, [req.params.id]);
+      await query('DELETE FROM payslips WHERE employee_id = $1', [req.params.id]);
+
+      // 3. Cascade delete contracts
+      await query('DELETE FROM contracts WHERE employee_id = $1', [req.params.id]);
+
+      // 4. Cascade delete attendance, time off requests, allocations
+      await query('DELETE FROM attendance WHERE employee_id = $1', [req.params.id]);
+      await query('DELETE FROM time_off_requests WHERE employee_id = $1', [req.params.id]);
+      await query('DELETE FROM allocations WHERE employee_id = $1', [req.params.id]);
+
+      // 5. Unlink user account if associated
+      await query('UPDATE users SET employee_id = NULL WHERE employee_id = $1', [req.params.id]);
+
+>>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
       return null;
     },
   },
@@ -115,6 +162,7 @@ export const departments = crudRouter({
   table: 'departments', module: 'employees', columns: ['name'], orderBy: 'name',
 });
 
+<<<<<<< HEAD
 export const positions = Router();
 positions.get('/', can('employees','read'), ah(async (req,res) => {
   res.json({data:await query(`SELECT p.*, COALESCE(array_agg(d.department_id) FILTER (WHERE d.department_id IS NOT NULL),'{}') AS department_ids
@@ -136,3 +184,12 @@ positions.delete('/:id',can('employees','delete'),ah(async(req,res)=>{
   if(!p) return res.status(404).json({error:'Not found'});
   res.status(204).end();
 }));
+=======
+export const positions = crudRouter({
+  table: 'job_positions', module: 'employees', columns: ['name', 'department_id'], orderBy: 'name',
+  filters: { department_id: 'job_positions.department_id' },
+});
+
+
+
+>>>>>>> cce9da488d90263855fb8156d0bd60540ba06d79
