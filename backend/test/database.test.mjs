@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 // Tests never connect to the normal .env database.
 if(process.env.TEST_DATABASE_URL) process.env.DATABASE_URL=process.env.TEST_DATABASE_URL;
 process.env.SEED_DATE='2026-11-04';
@@ -18,7 +19,24 @@ const db=await testDatabase();
 test('PostgreSQL migrations, seed integrity and real API workflows',async(t)=>{
   let server;
   try {
+    await query(await readFile(new URL('../src/schema.sql',import.meta.url),'utf8'));
+    const legacyEmployee=await one("INSERT INTO employees(id,name) VALUES (900001,'Legacy attendance fixture') RETURNING id");
+    await query(`INSERT INTO attendance(employee_id,check_in,check_out,status,notes) VALUES
+      ($1,'2026-01-01T09:00:00+05:30',NULL,'late','legacy-open-1'),
+      ($1,'2026-01-02T09:00:00+05:30',NULL,'present','legacy-open-2'),
+      ($1,'2026-01-03T09:00:00+05:30','2026-01-03T17:00:00+05:30','present','legacy-closed')`,
+    [legacyEmployee.id]);
     await migrate();
+    const repaired=await query('SELECT check_in,check_out,status,notes FROM attendance WHERE employee_id=$1 ORDER BY check_in',[legacyEmployee.id]);
+    assert.equal(repaired.length,3);
+    assert.equal(repaired[0].check_out,new Date('2026-01-02T09:00:00+05:30').toISOString());
+    assert.equal(repaired[0].status,'late');
+    assert.equal(repaired[0].notes,'legacy-open-1');
+    assert.equal(repaired[1].check_out,null);
+    assert.equal(repaired[1].notes,'legacy-open-2');
+    assert.equal(repaired[2].check_out,new Date('2026-01-03T17:00:00+05:30').toISOString());
+    await assert.rejects(query("INSERT INTO attendance(employee_id,check_in) VALUES ($1,'2026-01-04T09:00:00+05:30')",[legacyEmployee.id]));
+    await query('DELETE FROM employees WHERE id=$1',[legacyEmployee.id]);
     await migrate();
     assert.equal((await one('SELECT count(*)::int n FROM schema_migrations')).n,4);
     await seedDemo();

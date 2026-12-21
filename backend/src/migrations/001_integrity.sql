@@ -40,6 +40,22 @@ ALTER TABLE contracts ADD CONSTRAINT contracts_no_overlap EXCLUDE USING gist (
   employee_id WITH =, daterange(start_date, end_date, '[]') WITH &&
 ) WHERE (state IN ('running','expired'));
 CREATE UNIQUE INDEX attendance_employee_day ON attendance(employee_id, ((check_in AT TIME ZONE 'Asia/Kolkata')::date));
+-- Legacy imports may contain multiple open sessions. Preserve each row and close
+-- superseded sessions at the next recorded check-in before enforcing uniqueness.
+LOCK TABLE attendance IN SHARE ROW EXCLUSIVE MODE;
+WITH ordered AS (
+  SELECT id, check_out,
+    lead(check_in) OVER (PARTITION BY employee_id ORDER BY check_in,id) AS next_check_in,
+    count(*) FILTER (WHERE check_out IS NULL) OVER (
+      PARTITION BY employee_id ORDER BY check_in,id
+      ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING
+    ) AS later_open_count
+  FROM attendance
+)
+UPDATE attendance a
+SET check_out = o.next_check_in
+FROM ordered o
+WHERE a.id = o.id AND o.check_out IS NULL AND o.later_open_count > 0;
 CREATE UNIQUE INDEX attendance_one_open ON attendance(employee_id) WHERE check_out IS NULL;
 ALTER TABLE allocations ADD CONSTRAINT allocation_valid CHECK (
   amount > 0 AND amount <> 'NaN'::numeric AND mod(amount,0.5)=0 AND (valid_to IS NULL OR valid_to >= valid_from)
