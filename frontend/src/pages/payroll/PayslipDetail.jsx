@@ -19,6 +19,7 @@ export default function PayslipDetail({ payslipId, onBack }) {
   const [recomputing, setRecomputing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [sendMsg, setSendMsg] = useState('');
+  const [sendInfo, setSendInfo] = useState(null);
 
   const { data: slip, loading, error, reload } = useApi(
     () => api.get(`/payslips/${payslipId}`), [payslipId]
@@ -30,11 +31,13 @@ export default function PayslipDetail({ payslipId, onBack }) {
       const url = await downloadFile(`/payslips/${payslipId}/pdf`);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `payslip-${slip.employee_name.replace(/\W+/g, '-')}-${slip.period_start}.pdf`;
+      a.download = `payslip-${slip?.employee_name || 'employee'}-${slip?.period_start || ''}.pdf`;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
       URL.revokeObjectURL(url);
     } catch (e) {
-      alert(e.message);
+      alert(`PDF download failed: ${e.message}`);
     } finally {
       setDownloading(false);
     }
@@ -43,8 +46,10 @@ export default function PayslipDetail({ payslipId, onBack }) {
   const sendEmail = async () => {
     setSending(true);
     setSendMsg('');
+    setSendInfo(null);
     try {
       const res = await api.post(`/payslips/${payslipId}/send`);
+      setSendInfo(res);
       setSendMsg(`✓ Sent to ${res.to} (${res.mode})`);
     } catch (e) {
       setSendMsg(`✗ ${e.message}`);
@@ -136,7 +141,19 @@ export default function PayslipDetail({ payslipId, onBack }) {
 
       {sendMsg && (
         <Alert level={sendMsg.startsWith('✓') ? 'info' : 'error'}>
-          <span>{sendMsg}</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 12 }}>
+            <span>{sendMsg}</span>
+            {sendInfo?.previewUrl && (
+              <a
+                href={sendInfo.previewUrl}
+                target="_blank"
+                rel="noreferrer"
+                style={{ fontWeight: 600, textDecoration: 'underline', color: 'inherit' }}
+              >
+                ↗ View Live Email &amp; PDF in Web Inbox
+              </a>
+            )}
+          </div>
         </Alert>
       )}
 

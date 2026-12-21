@@ -289,9 +289,22 @@ export default function PayrunDetail({ payrunId, onBack }) {
               </div>
               <div style={{ maxHeight: 200, overflowY: 'auto' }}>
                 {sendResult.results.map((r, i) => (
-                  <div key={i} style={{ padding: '4px 0', fontSize: 13,
+                  <div key={i} style={{ padding: '6px 0', fontSize: 13, borderBottom: '1px solid var(--border)',
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                     color: r.ok ? 'var(--success)' : 'var(--danger)' }}>
-                    {r.ok ? '✓' : '✗'} {r.employee} — {r.ok ? (r.mode === 'outbox' ? 'saved to outbox' : 'sent') : r.reason}
+                    <span>
+                      {r.ok ? '✓' : '✗'} {r.employee} — {r.ok ? (r.mode === 'outbox' ? 'saved to outbox' : `sent via ${r.mode}`) : r.reason}
+                    </span>
+                    {r.previewUrl && (
+                      <a
+                        href={r.previewUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ fontSize: 12, fontWeight: 600, textDecoration: 'underline', color: 'var(--primary)' }}
+                      >
+                        Preview Inbox ↗
+                      </a>
+                    )}
                   </div>
                 ))}
               </div>

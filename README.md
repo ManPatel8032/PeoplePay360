@@ -167,7 +167,7 @@ npm run dev
 
 On PowerShell, copy the template with `Copy-Item .env.example .env`; on macOS/Linux, use `cp .env.example .env`.
 
-Open [localhost:5173](http://localhost:5173). The API health endpoint is [localhost:3000/api/health](http://localhost:3000/api/health). Setup seeds an empty database and preserves existing employee data.
+Open [localhost:5173](http://localhost:5173). The API health endpoint is [localhost:3001/api/health](http://localhost:3001/api/health). Setup seeds an empty database and preserves existing employee data.
 
 | Local account | Role | Initial password |
 | :--- | :--- | :--- |

@@ -137,7 +137,7 @@ app.use((err, _req, res, _next) => {
 });
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = Number(process.env.PORT) || 3001;
   await waitForDb();
   await migrate();
   const server = app.listen(PORT, '0.0.0.0', () => console.log(`PeoplePay360 -> http://localhost:${PORT}`));

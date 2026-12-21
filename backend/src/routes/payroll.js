@@ -8,6 +8,7 @@ import { computePayslip, getPayslip, contractForPeriod, periodStats } from '../l
 import { validateFormula } from '../lib/formula.js';
 import { renderPayslipPdf } from '../lib/pdf.js';
 import { sendPayslipMail } from '../lib/mail.js';
+import { can } from '../auth.js';
 
 // ---------- Salary structures (A5) ----------
 const STRUCT_SQL = `
